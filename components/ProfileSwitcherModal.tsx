@@ -100,15 +100,15 @@ export default function ProfileSwitcherModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-[#232634] bg-[#12141C] shadow-2xl"
+        className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-[#2E2621] bg-[#161210] shadow-2xl"
       >
         {/* Modal Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-[#232634] px-4 py-3.5 sm:px-6 sm:py-4">
+        <div className="flex items-center justify-between gap-3 border-b border-[#2E2621] px-4 py-3.5 sm:px-6 sm:py-4">
           <div className="min-w-0">
-            <h2 className="text-base font-bold text-[#F8FAFC]">
+            <h2 className="text-base font-bold text-[#FAF6F0]">
               Profiles & Cloud Saves ({profiles.length})
             </h2>
-            <p className="text-xs text-[#94A3B8]">
+            <p className="text-xs text-[#A89B8E]">
               Switch between multiple characters and stories on one Google Cloud account.
             </p>
           </div>
@@ -116,14 +116,14 @@ export default function ProfileSwitcherModal({
             type="button"
             onClick={onClose}
             aria-label="Close profiles switcher"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[#94A3B8] hover:bg-[#181B26] hover:text-white"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[#A89B8E] hover:bg-[#201A16] hover:text-white"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
         {/* Google Cloud Sync Account Status Banner */}
-        <div className="border-b border-[#232634] bg-[#0D0F15] px-4 py-3 sm:px-6">
+        <div className="border-b border-[#2E2621] bg-[#100D0B] px-4 py-3 sm:px-6">
           {googleUser ? (
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex min-w-0 items-center gap-2.5">
@@ -133,19 +133,19 @@ export default function ProfileSwitcherModal({
                   sizeClass="h-8 w-8 shrink-0"
                 />
                 <div className="min-w-0">
-                  <p className="truncate text-xs font-bold text-[#F8FAFC]">
+                  <p className="truncate text-xs font-bold text-[#FAF6F0]">
                     {googleUser.name}
                   </p>
-                  <p className="truncate text-[11px] text-[#94A3B8]">{googleUser.email}</p>
+                  <p className="truncate text-[11px] text-[#A89B8E]">{googleUser.email}</p>
                 </div>
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
-                <span className="inline-flex items-center gap-1 rounded-lg border border-[#232634] bg-[#12141C] px-2.5 py-1 text-[11px] font-semibold">
+                <span className="inline-flex items-center gap-1 rounded-lg border border-[#2E2621] bg-[#161210] px-2.5 py-1 text-[11px] font-semibold">
                   {driveSyncStatus === 'syncing' ? (
                     <>
-                      <RefreshCw className="h-3 w-3 animate-spin text-indigo-400" />
-                      <span className="text-indigo-300">Syncing...</span>
+                      <RefreshCw className="h-3 w-3 animate-spin text-amber-400" />
+                      <span className="text-amber-300">Syncing...</span>
                     </>
                   ) : driveSyncStatus === 'expired' ? (
                     <>
@@ -178,7 +178,7 @@ export default function ProfileSwitcherModal({
                       type="button"
                       onClick={onSyncNow}
                       disabled={driveSyncStatus === 'syncing'}
-                      className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[#2A2E3F] bg-[#181B26] px-2.5 py-1 text-[11px] font-semibold text-[#F8FAFC] hover:border-indigo-400 disabled:opacity-50"
+                      className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[#3D322B] bg-[#201A16] px-2.5 py-1 text-[11px] font-semibold text-[#FAF6F0] hover:border-amber-400 disabled:opacity-50"
                     >
                       <RefreshCw
                         className={`h-3 w-3 ${driveSyncStatus === 'syncing' ? 'animate-spin' : ''}`}
@@ -193,7 +193,7 @@ export default function ProfileSwitcherModal({
                     onClick={onSignOutGoogle}
                     aria-label="Sign out of Google Drive"
                     title="Sign Out"
-                    className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[#2A2E3F] bg-[#181B26] px-2 py-1 text-[11px] font-semibold text-[#94A3B8] hover:text-rose-300"
+                    className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[#3D322B] bg-[#201A16] px-2 py-1 text-[11px] font-semibold text-[#A89B8E] hover:text-rose-300"
                   >
                     <LogOut className="h-3 w-3" />
                     <span className="hidden sm:inline">Sign Out</span>
@@ -203,8 +203,8 @@ export default function ProfileSwitcherModal({
             </div>
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <div className="flex items-center gap-2 text-xs text-[#94A3B8]">
-                <HardDrive className="h-4 w-4 shrink-0 text-[#94A3B8]" />
+              <div className="flex items-center gap-2 text-xs text-[#A89B8E]">
+                <HardDrive className="h-4 w-4 shrink-0 text-[#A89B8E]" />
                 <span>
                   Local browser storage active. Sign in to sync all profiles across devices.
                 </span>
@@ -213,7 +213,7 @@ export default function ProfileSwitcherModal({
                 <button
                   type="button"
                   onClick={onSignInGoogle}
-                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-indigo-400/50 bg-indigo-500/15 px-3 py-1.5 text-xs font-bold text-indigo-200 hover:bg-indigo-500/25 shrink-0"
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-500/15 px-3 py-1.5 text-xs font-bold text-amber-200 hover:bg-amber-500/25 shrink-0"
                 >
                   <Cloud className="h-3.5 w-3.5" />
                   <span>Sign in with Google</span>
@@ -226,9 +226,9 @@ export default function ProfileSwitcherModal({
         {/* Scrollable Profile List */}
         <div className="flex-1 space-y-3 overflow-y-auto p-4 sm:p-6">
           {profiles.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-[#2A2E3F] bg-[#0D0F15] p-6 text-center">
-              <p className="text-sm font-bold text-[#F8FAFC]">No Saved Profiles Yet</p>
-              <p className="mt-1 text-xs text-[#94A3B8]">
+            <div className="rounded-xl border border-dashed border-[#3D322B] bg-[#100D0B] p-6 text-center">
+              <p className="text-sm font-bold text-[#FAF6F0]">No Saved Profiles Yet</p>
+              <p className="mt-1 text-xs text-[#A89B8E]">
                 Create your first protagonist profile to start playing and syncing across devices.
               </p>
             </div>
@@ -246,8 +246,8 @@ export default function ProfileSwitcherModal({
                   data-testid={`profile-card-${profile.id}`}
                   className={`rounded-2xl border p-3.5 sm:p-4 transition-colors ${
                     isActive
-                      ? 'border-indigo-400/70 bg-[#171B2C]'
-                      : 'border-[#232634] bg-[#0D0F15] hover:border-[#343A52]'
+                      ? 'border-amber-400/70 bg-[#241D17]'
+                      : 'border-[#2E2621] bg-[#100D0B] hover:border-[#3D322B]'
                   }`}
                 >
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -255,7 +255,7 @@ export default function ProfileSwitcherModal({
                       <AvatarImage
                         src={gs.player.avatar}
                         name={gs.player.name}
-                        sizeClass="h-12 w-12 ring-1 ring-[#2E3348] shrink-0"
+                        sizeClass="h-12 w-12 ring-1 ring-[#3D322B] shrink-0"
                       />
                       <div className="min-w-0 flex-1">
                         {isEditing ? (
@@ -272,7 +272,7 @@ export default function ProfileSwitcherModal({
                               onChange={(e) => setEditValue(e.target.value)}
                               aria-label={`New name for ${profile.name}`}
                               autoFocus
-                              className="min-w-0 flex-1 rounded-lg border border-indigo-400 bg-[#12141C] px-2.5 py-1 text-xs font-semibold text-[#F8FAFC] focus:outline-none"
+                              className="min-w-0 flex-1 rounded-lg border border-amber-400 bg-[#161210] px-2.5 py-1 text-xs font-semibold text-[#FAF6F0] focus:outline-none"
                             />
                             <button
                               type="submit"
@@ -285,28 +285,28 @@ export default function ProfileSwitcherModal({
                               type="button"
                               onClick={() => setEditingId(null)}
                               aria-label="Cancel rename"
-                              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#2A2E3F] text-[#94A3B8] hover:text-white"
+                              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#3D322B] text-[#A89B8E] hover:text-white"
                             >
                               <X className="h-3.5 w-3.5" />
                             </button>
                           </form>
                         ) : (
                           <div className="flex flex-wrap items-center gap-2">
-                            <p className="truncate text-sm font-bold text-[#F8FAFC]">
+                            <p className="truncate text-sm font-bold text-[#FAF6F0]">
                               {profile.name}
                             </p>
                             {isActive && (
-                              <span className="rounded-md bg-indigo-500/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-indigo-300">
+                              <span className="rounded-md bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-300">
                                 Active
                               </span>
                             )}
                           </div>
                         )}
 
-                        <p className="truncate text-xs text-[#94A3B8]">
+                        <p className="truncate text-xs text-[#A89B8E]">
                           {gs.player.name} ({gs.player.handle}) · {universeName}
                         </p>
-                        <p className="mt-0.5 text-[11px] text-[#64748B] tabular-nums">
+                        <p className="mt-0.5 text-[11px] text-[#786B5E] tabular-nums">
                           Day {gs.dayNumber} · {formatCompactNumber(gs.player.followers)} followers ·{' '}
                           Rep {gs.player.reputation} · Updated {formatUpdatedLabel(profile.updatedAt)}
                         </p>
@@ -320,7 +320,7 @@ export default function ProfileSwitcherModal({
                           onClick={() => startRename(profile)}
                           aria-label={`Rename profile ${profile.name}`}
                           title="Rename profile"
-                          className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#2A2E3F] bg-[#181B26] text-[#94A3B8] hover:border-[#3D435C] hover:text-white"
+                          className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#3D322B] bg-[#201A16] text-[#A89B8E] hover:border-[#524339] hover:text-white"
                         >
                           <Edit3 className="h-3.5 w-3.5" />
                         </button>
@@ -363,7 +363,7 @@ export default function ProfileSwitcherModal({
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteId(null)}
-                          className="min-h-[34px] rounded-lg border border-[#2A2E3F] bg-[#12141C] px-3 py-1 text-xs font-semibold text-[#CBD5E1] hover:text-white"
+                          className="min-h-[34px] rounded-lg border border-[#3D322B] bg-[#161210] px-3 py-1 text-xs font-semibold text-[#D6C9BA] hover:text-white"
                         >
                           Cancel
                         </button>
@@ -387,8 +387,8 @@ export default function ProfileSwitcherModal({
         </div>
 
         {/* Footer CTA */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#232634] bg-[#0D0F15] px-4 py-3.5 sm:px-6">
-          <p className="text-[11px] text-[#94A3B8]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#2E2621] bg-[#100D0B] px-4 py-3.5 sm:px-6">
+          <p className="text-[11px] text-[#A89B8E]">
             Creating a new profile keeps all existing profiles safe.
           </p>
           <button

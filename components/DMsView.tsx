@@ -81,11 +81,11 @@ export default function DMsView({
     <div className="space-y-4">
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         {/* Left Conversation Contacts List (starts empty!) */}
-        <aside className="rounded-2xl border border-[#232634] bg-[#12141C] p-3.5 lg:col-span-4">
+        <aside className="rounded-2xl border border-[#2E2621] bg-[#161210] p-3.5 lg:col-span-4">
           <div className="mb-3 flex items-center justify-between gap-2 px-1 pt-0.5">
             <div>
-              <h2 className="text-sm font-bold text-[#F8FAFC]">Direct Messages</h2>
-              <p className="text-[11px] text-[#94A3B8] tabular-nums">
+              <h2 className="text-sm font-bold text-[#FAF6F0]">Direct Messages</h2>
+              <p className="text-[11px] text-[#A89B8E] tabular-nums">
                 {addedContacts.length} {addedContacts.length === 1 ? 'contact' : 'contacts'} added
               </p>
             </div>
@@ -103,10 +103,10 @@ export default function DMsView({
           </div>
 
           {addedContacts.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-[#2A2E3F] bg-[#0D0F15] p-6 text-center">
-              <MessageCircle className="mx-auto h-7 w-7 text-[#64748B]" />
-              <p className="mt-2.5 text-xs font-bold text-[#F8FAFC]">Your Inbox Is Empty</p>
-              <p className="mt-1 text-[11px] leading-relaxed text-[#94A3B8]">
+            <div className="rounded-xl border border-dashed border-[#3D322B] bg-[#100D0B] p-6 text-center">
+              <MessageCircle className="mx-auto h-7 w-7 text-[#786B5E]" />
+              <p className="mt-2.5 text-xs font-bold text-[#FAF6F0]">Your Inbox Is Empty</p>
+              <p className="mt-1 text-[11px] leading-relaxed text-[#A89B8E]">
                 Contacts are not pre-loaded. Add characters as you meet them, click Message on a profile, or wait for someone to slide into your DMs.
               </p>
               <button
@@ -115,7 +115,7 @@ export default function DMsView({
                   setSearchQuery('');
                   setPickerOpen(true);
                 }}
-                className="mt-4 inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[#2E3348] bg-[#181B26] px-3.5 py-1.5 text-xs font-semibold text-[#F8FAFC] hover:border-indigo-400"
+                className="mt-4 inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[#3D322B] bg-[#201A16] px-3.5 py-1.5 text-xs font-semibold text-[#FAF6F0] hover:border-amber-400"
               >
                 <UserPlus className="h-3.5 w-3.5" />
                 <span>Add First Contact</span>
@@ -135,8 +135,8 @@ export default function DMsView({
                     onClick={() => onSelectCharacter(char.id)}
                     className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors ${
                       isSelected
-                        ? 'border border-indigo-500/40 bg-[#1B1F30] text-[#F8FAFC]'
-                        : 'border border-transparent text-[#F8FAFC] hover:bg-[#181B26]'
+                        ? 'border border-amber-500/40 bg-[#261F1A] text-[#FAF6F0]'
+                        : 'border border-transparent text-[#FAF6F0] hover:bg-[#201A16]'
                     }`}
                   >
                     <AvatarImage src={char.avatar} name={char.name} sizeClass="h-10 w-10" />
@@ -146,12 +146,12 @@ export default function DMsView({
                           {char.isBlocked ? '🚫' : tier.emoji} {char.name}
                         </span>
                         {thread && thread.unreadCount > 0 && !char.isBlocked && (
-                          <span className="text-[11px] font-bold text-indigo-400 tabular-nums shrink-0">
+                          <span className="text-[11px] font-bold text-amber-400 tabular-nums shrink-0">
                             {thread.unreadCount} new
                           </span>
                         )}
                       </div>
-                      <p className="truncate text-xs text-[#94A3B8]">
+                      <p className="truncate text-xs text-[#A89B8E]">
                         {char.isBlocked
                           ? 'Blocked'
                           : lastMsg
@@ -167,10 +167,10 @@ export default function DMsView({
         </aside>
 
         {/* Right Active Thread */}
-        <section className="flex h-[480px] sm:h-[600px] flex-col rounded-2xl border border-[#232634] bg-[#12141C] lg:col-span-8">
+        <section className="flex h-[480px] sm:h-[600px] flex-col rounded-2xl border border-[#2E2621] bg-[#161210] lg:col-span-8">
           {activeCharacter ? (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#232634] px-3.5 py-3 sm:px-5 sm:py-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#2E2621] px-3.5 py-3 sm:px-5 sm:py-3.5">
                 <button
                   type="button"
                   onClick={() => onOpenAccount(activeCharacter.id)}
@@ -179,13 +179,13 @@ export default function DMsView({
                   <AvatarImage
                     src={activeCharacter.avatar}
                     name={activeCharacter.name}
-                    sizeClass="h-10 w-10 ring-1 ring-[#2A2E3F] shrink-0"
+                    sizeClass="h-10 w-10 ring-1 ring-[#3D322B] shrink-0"
                   />
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-bold text-[#F8FAFC] group-hover:underline">
+                    <p className="truncate text-sm font-bold text-[#FAF6F0] group-hover:underline">
                       {activeCharacter.name}
                     </p>
-                    <p className="truncate text-[11px] sm:text-xs text-[#94A3B8] tabular-nums">
+                    <p className="truncate text-[11px] sm:text-xs text-[#A89B8E] tabular-nums">
                       {activeCharacter.handle} · {getDynamicEmoji(activeCharacter.specialDynamic)}{' '}
                       {activeCharacter.specialDynamic} ·{' '}
                       {getRelationshipTierInfo(activeCharacter.relationshipScore).emoji}{' '}
@@ -222,7 +222,7 @@ export default function DMsView({
                   <button
                     type="button"
                     onClick={() => onOpenAccount(activeCharacter.id)}
-                    className="min-h-[36px] rounded-xl border border-[#2A2E3F] bg-[#181B26] px-3 py-1.5 text-xs font-semibold text-[#F8FAFC] hover:border-[#3D435C] whitespace-nowrap"
+                    className="min-h-[36px] rounded-xl border border-[#3D322B] bg-[#201A16] px-3 py-1.5 text-xs font-semibold text-[#FAF6F0] hover:border-[#524339] whitespace-nowrap"
                   >
                     View Profile
                   </button>
@@ -232,11 +232,11 @@ export default function DMsView({
               <div className="flex-1 space-y-3 overflow-y-auto p-3.5 sm:p-5">
                 {!activeThread || activeThread.messages.length === 0 ? (
                   <div className="flex h-full flex-col items-center justify-center text-center">
-                    <MessageCircle className="h-8 w-8 text-[#64748B]" />
-                    <p className="mt-2 text-sm font-semibold text-[#F8FAFC]">
+                    <MessageCircle className="h-8 w-8 text-[#786B5E]" />
+                    <p className="mt-2 text-sm font-semibold text-[#FAF6F0]">
                       Message {activeCharacter.name}
                     </p>
-                    <p className="mt-1 max-w-xs text-xs text-[#94A3B8]">
+                    <p className="mt-1 max-w-xs text-xs text-[#A89B8E]">
                       Send a direct message shaped by your {activeCharacter.specialDynamic} dynamic.
                     </p>
                   </div>
@@ -249,14 +249,14 @@ export default function DMsView({
                       <div
                         className={`max-w-[78%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
                           msg.isFromPlayer
-                            ? 'bg-indigo-600 text-white'
-                            : 'border border-[#262A3B] bg-[#181B26] text-[#F8FAFC]'
+                            ? 'bg-amber-600 text-white'
+                            : 'border border-[#2E2621] bg-[#201A16] text-[#FAF6F0]'
                         }`}
                       >
                         <p>{msg.text}</p>
                         <p
                           className={`mt-1 text-[10px] ${
-                            msg.isFromPlayer ? 'text-indigo-200' : 'text-[#94A3B8]'
+                            msg.isFromPlayer ? 'text-amber-200' : 'text-[#A89B8E]'
                           }`}
                         >
                           {msg.isFromPlayer ? player.name : activeCharacter.name} · {msg.timestamp}
@@ -270,7 +270,7 @@ export default function DMsView({
               {error && <p className="px-5 pb-2 text-xs font-medium text-rose-400">{error}</p>}
 
               {activeCharacter.isBlocked ? (
-                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#232634] bg-[#0D0F15] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#2E2621] bg-[#100D0B] p-4">
                   <p className="text-xs font-medium text-rose-200">
                     You blocked {activeCharacter.name}. Unblock to send or receive messages.
                   </p>
@@ -287,7 +287,7 @@ export default function DMsView({
               ) : (
                 <form
                   onSubmit={handleSend}
-                  className="flex items-center gap-2 border-t border-[#232634] p-3 sm:p-4"
+                  className="flex items-center gap-2 border-t border-[#2E2621] p-3 sm:p-4"
                 >
                   <input
                     type="text"
@@ -295,7 +295,7 @@ export default function DMsView({
                     onChange={(e) => setMessageText(e.target.value)}
                     placeholder={`Write a DM to ${activeCharacter.name}...`}
                     aria-label="Direct message input"
-                    className="min-w-0 flex-1 rounded-xl border border-[#2A2E3F] bg-[#0D0F15] px-3.5 py-2.5 text-sm text-[#F8FAFC] placeholder:text-[#64748B] focus:border-indigo-400 focus:outline-none"
+                    className="min-w-0 flex-1 rounded-xl border border-[#3D322B] bg-[#100D0B] px-3.5 py-2.5 text-sm text-[#FAF6F0] placeholder:text-[#786B5E] focus:border-amber-400 focus:outline-none"
                   />
                   <button
                     type="submit"
@@ -310,9 +310,9 @@ export default function DMsView({
             </>
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
-              <UserPlus className="h-10 w-10 text-[#64748B]" />
-              <h3 className="mt-3 text-base font-bold text-[#F8FAFC]">No DM Contacts Added Yet</h3>
-              <p className="mt-1.5 max-w-sm text-xs leading-relaxed text-[#94A3B8]">
+              <UserPlus className="h-10 w-10 text-[#786B5E]" />
+              <h3 className="mt-3 text-base font-bold text-[#FAF6F0]">No DM Contacts Added Yet</h3>
+              <p className="mt-1.5 max-w-sm text-xs leading-relaxed text-[#A89B8E]">
                 Your DMs start blank like a real phone. Add a cast member to start texting, or open any profile in the Feed or Cast directory and tap Message.
               </p>
               <button
@@ -339,11 +339,11 @@ export default function DMsView({
           aria-label="Add DM Contact"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
         >
-          <div className="flex max-h-[85vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-[#232634] bg-[#12141C] shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#232634] px-5 py-4">
+          <div className="flex max-h-[85vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-[#2E2621] bg-[#161210] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#2E2621] px-5 py-4">
               <div>
-                <h3 className="text-sm font-bold text-[#F8FAFC]">Add Contact to DMs</h3>
-                <p className="text-xs text-[#94A3B8]">
+                <h3 className="text-sm font-bold text-[#FAF6F0]">Add Contact to DMs</h3>
+                <p className="text-xs text-[#A89B8E]">
                   Choose someone from the universe to unlock direct messaging.
                 </p>
               </div>
@@ -351,29 +351,29 @@ export default function DMsView({
                 type="button"
                 onClick={() => setPickerOpen(false)}
                 aria-label="Close contact picker"
-                className="flex h-9 w-9 items-center justify-center rounded-lg text-[#94A3B8] hover:bg-[#181B26] hover:text-white"
+                className="flex h-9 w-9 items-center justify-center rounded-lg text-[#A89B8E] hover:bg-[#201A16] hover:text-white"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <div className="border-b border-[#232634] p-4">
+            <div className="border-b border-[#2E2621] p-4">
               <div className="relative">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#786B5E]" />
                 <input
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search cast member..."
                   aria-label="Search contacts to add"
-                  className="w-full rounded-xl border border-[#2A2E3F] bg-[#0D0F15] py-2 pl-9 pr-3 text-sm text-[#F8FAFC] placeholder:text-[#64748B] focus:border-indigo-400 focus:outline-none"
+                  className="w-full rounded-xl border border-[#3D322B] bg-[#100D0B] py-2 pl-9 pr-3 text-sm text-[#FAF6F0] placeholder:text-[#786B5E] focus:border-amber-400 focus:outline-none"
                 />
               </div>
             </div>
 
             <div className="flex-1 space-y-1.5 overflow-y-auto p-3">
               {availableToAdd.length === 0 ? (
-                <p className="p-6 text-center text-xs text-[#94A3B8]">
+                <p className="p-6 text-center text-xs text-[#A89B8E]">
                   No remaining characters match your search.
                 </p>
               ) : (
@@ -387,21 +387,21 @@ export default function DMsView({
                         onAddContact(char.id);
                         setPickerOpen(false);
                       }}
-                      className="flex w-full items-center justify-between gap-3 rounded-xl border border-transparent p-2.5 text-left hover:border-[#2E3348] hover:bg-[#181B26]"
+                      className="flex w-full items-center justify-between gap-3 rounded-xl border border-transparent p-2.5 text-left hover:border-[#3D322B] hover:bg-[#201A16]"
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <AvatarImage src={char.avatar} name={char.name} sizeClass="h-10 w-10" />
                         <div className="min-w-0">
-                          <p className="truncate text-xs font-bold text-[#F8FAFC]">
+                          <p className="truncate text-xs font-bold text-[#FAF6F0]">
                             {tier.emoji} {char.name}
                           </p>
-                          <p className="truncate text-[11px] text-[#94A3B8]">
+                          <p className="truncate text-[11px] text-[#A89B8E]">
                             {char.handle} · {getDynamicEmoji(char.specialDynamic)}{' '}
                             {char.specialDynamic}
                           </p>
                         </div>
                       </div>
-                      <span className="rounded-lg border border-[#2E3348] bg-[#12141C] px-2.5 py-1 text-[11px] font-bold text-indigo-400 shrink-0">
+                      <span className="rounded-lg border border-[#3D322B] bg-[#161210] px-2.5 py-1 text-[11px] font-bold text-amber-400 shrink-0">
                         + Add
                       </span>
                     </button>

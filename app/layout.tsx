@@ -5,7 +5,7 @@ export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
-  themeColor: '#09090B',
+  themeColor: '#0C0A09',
 };
 
 export const metadata: Metadata = {
@@ -26,7 +26,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className="dark">
-      <body className="min-h-screen bg-[#09090B] text-[#F8FAFC] antialiased selection:bg-[#6366F1] selection:text-white" suppressHydrationWarning>
+      <body className="min-h-screen bg-[#0C0A09] text-[#FAF6F0] antialiased selection:bg-[#D97706] selection:text-white" suppressHydrationWarning>
         {children}
       </body>
     </html>

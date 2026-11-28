@@ -2,23 +2,29 @@
 
 @layer base {
   :root {
-    --font-primary: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --font-primary: Helvetica, "Helvetica Neue", Arial, sans-serif;
     color-scheme: dark;
+  }
+
+  *,
+  *::before,
+  *::after {
+    font-family: Helvetica, "Helvetica Neue", Arial, sans-serif;
   }
 
   html,
   body {
-    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
-    background-color: #09090B;
-    color: #F8FAFC;
+    font-family: Helvetica, "Helvetica Neue", Arial, sans-serif;
+    background-color: #0C0A09;
+    color: #FAF6F0;
     overflow-x: clip;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     -webkit-tap-highlight-color: transparent;
   }
 
-  h1, h2, h3, h4, h5, h6, button, input, textarea, select {
-    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  h1, h2, h3, h4, h5, h6, button, input, textarea, select, span, p, a, div {
+    font-family: Helvetica, "Helvetica Neue", Arial, sans-serif;
   }
 
   button, a {

@@ -735,12 +735,18 @@ export class GoogleDriveSync {
     return res;
   }
 
-  async findSaveFile(accessToken: string): Promise<DriveFileMetadata | null> {
+  async findAllSaveFiles(accessToken: string): Promise<DriveFileMetadata[]> {
     const q = encodeURIComponent(`name='${DRIVE_SAVE_FILENAME}' and trashed=false`);
-    const url = `https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${q}&fields=files(id,name,modifiedTime)`;
+    const url = `https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${q}&orderBy=modifiedTime%20desc&fields=files(id,name,modifiedTime)`;
     const res = await this.request(url, accessToken, { method: 'GET' });
     const data = (await res.json()) as { files?: DriveFileMetadata[] };
-    const files = Array.isArray(data.files) ? data.files : [];
+    const files = Array.isArray(data.files) ? [...data.files] : [];
+    files.sort((a, b) => getTimestampMs(b.modifiedTime) - getTimestampMs(a.modifiedTime));
+    return files;
+  }
+
+  async findSaveFile(accessToken: string): Promise<DriveFileMetadata | null> {
+    const files = await this.findAllSaveFiles(accessToken);
     return files.length > 0 ? files[0] : null;
   }
 
@@ -814,12 +820,65 @@ export class GoogleDriveSync {
 
   async loadLatestSave(
     accessToken: string,
-  ): Promise<{ file: DriveFileMetadata; payload: CloudSavePayload } | null> {
-    const file = await this.findSaveFile(accessToken);
-    if (!file) return null;
-    const payload = await this.readSaveFile(accessToken, file.id);
-    if (!payload) return null;
-    return { file, payload };
+  ): Promise<{ file: DriveFileMetadata; payload: CloudSavePayload; hadDuplicateFiles?: boolean } | null> {
+    const files = await this.findAllSaveFiles(accessToken);
+    if (files.length === 0) return null;
+
+    const primary = files[0];
+    const primaryPayload = await this.readSaveFile(accessToken, primary.id);
+    if (!primaryPayload) return null;
+
+    if (files.length === 1) {
+      return { file: primary, payload: primaryPayload, hadDuplicateFiles: false };
+    }
+
+    // Merge profiles/universes from any older duplicate save files so concurrent devices never lose a profile
+    let combinedStore: ProfileStoreState = {
+      activeProfileId: primaryPayload.activeProfileId ?? primaryPayload.profiles?.[0]?.id ?? null,
+      profiles: primaryPayload.profiles ?? [],
+      deletedProfileIds: primaryPayload.deletedProfileIds ?? [],
+      updatedAt: primaryPayload.updatedAt || primary.modifiedTime || new Date(0).toISOString(),
+    };
+    let combinedCustom = primaryPayload.customUniverses ?? [];
+    let mergedExtra = false;
+
+    for (const extraFile of files.slice(1, 5)) {
+      try {
+        const extraPayload = await this.readSaveFile(accessToken, extraFile.id);
+        if (!extraPayload) continue;
+        const mergeRes = mergeCloudAndLocalProfiles(
+          combinedStore,
+          extraPayload,
+          extraFile.modifiedTime,
+        );
+        combinedStore = mergeRes.merged;
+        combinedCustom = mergeCustomUniverses(combinedCustom, mergeRes.customUniverses);
+        if (mergeRes.switchedFromCloud || mergeRes.shouldPushToCloud) {
+          mergedExtra = true;
+        }
+      } catch {
+        // Ignore unreadable secondary duplicate file
+      }
+    }
+
+    const activeRun =
+      combinedStore.profiles.find((p) => p.id === combinedStore.activeProfileId)?.gameState ??
+      primaryPayload.gameState ??
+      null;
+
+    return {
+      file: primary,
+      hadDuplicateFiles: mergedExtra,
+      payload: {
+        version: 2,
+        updatedAt: combinedStore.updatedAt,
+        activeProfileId: combinedStore.activeProfileId,
+        profiles: combinedStore.profiles,
+        deletedProfileIds: combinedStore.deletedProfileIds,
+        gameState: activeRun,
+        customUniverses: combinedCustom,
+      },
+    };
   }
 }
 

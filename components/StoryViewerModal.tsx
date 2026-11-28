@@ -74,7 +74,7 @@ export default function StoryViewerModal({
       aria-label="Story viewer"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-3 sm:p-6 backdrop-blur-sm"
     >
-      <div className="relative flex h-full max-h-[740px] w-full max-w-md flex-col overflow-hidden rounded-3xl border border-[#232634] bg-[#0D0F15] text-white shadow-2xl">
+      <div className="relative flex h-full max-h-[740px] w-full max-w-md flex-col overflow-hidden rounded-3xl border border-[#2E2621] bg-[#100D0B] text-white shadow-2xl">
         {/* Progress Bars */}
         <div className="absolute left-0 right-0 top-0 z-20 flex gap-1.5 px-4 pt-3">
           {visibleStories.map((s, sIdx) => (
@@ -102,7 +102,7 @@ export default function StoryViewerModal({
               <AvatarImage src={author.avatar} name={author.name} sizeClass="h-9 w-9 ring-1 ring-white/40" />
               <div>
                 <p className="text-sm font-semibold leading-tight text-white">{author.name}</p>
-                <p className="text-xs text-slate-300">
+                <p className="text-xs text-stone-300">
                   {author.handle} · {story.timestamp}
                 </p>
               </div>
@@ -119,7 +119,7 @@ export default function StoryViewerModal({
         </div>
 
         {/* Story Media */}
-        <div className="relative flex-1 bg-[#09090B]">
+        <div className="relative flex-1 bg-[#0C0A09]">
           <img
             src={story.image}
             alt={story.caption}
@@ -158,7 +158,7 @@ export default function StoryViewerModal({
         {author && !author.isPlayer && !author.isNewsAccount && (
           <form
             onSubmit={handleSend}
-            className="relative z-20 flex items-center gap-2 border-t border-white/10 bg-[#09090B] px-4 py-3"
+            className="relative z-20 flex items-center gap-2 border-t border-white/10 bg-[#0C0A09] px-4 py-3"
           >
             <input
               type="text"
@@ -166,7 +166,7 @@ export default function StoryViewerModal({
               onChange={(e) => setReplyText(e.target.value)}
               placeholder={`Reply to ${author.name.split(' ')[0]}...`}
               aria-label="Reply to story via DM"
-              className="flex-1 rounded-xl border border-white/15 bg-white/10 px-3.5 py-2.5 text-sm text-white placeholder:text-slate-400 focus:border-indigo-400 focus:outline-none"
+              className="flex-1 rounded-xl border border-white/15 bg-white/10 px-3.5 py-2.5 text-sm text-white placeholder:text-stone-400 focus:border-amber-400 focus:outline-none"
             />
             <button
               type="submit"

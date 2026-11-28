@@ -53,17 +53,17 @@ export default function CastManager({
   return (
     <div className="space-y-4 sm:space-y-6">
       {/* Career & Game Mode Settings */}
-      <section className="rounded-2xl border border-[#232634] bg-[#12141C] p-4 sm:p-6">
+      <section className="rounded-2xl border border-[#2E2621] bg-[#161210] p-4 sm:p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3.5">
             <AvatarImage
               src={player.avatar}
               name={player.name}
-              sizeClass="h-14 w-14 ring-1 ring-[#2A2E3F]"
+              sizeClass="h-14 w-14 ring-1 ring-[#3D322B]"
             />
             <div>
-              <h2 className="text-lg font-bold text-[#F8FAFC]">Career & Universe Settings</h2>
-              <p className="text-xs text-[#94A3B8]">
+              <h2 className="text-lg font-bold text-[#FAF6F0]">Career & Universe Settings</h2>
+              <p className="text-xs text-[#A89B8E]">
                 {universeName} · Playing as {player.name} ({player.handle})
               </p>
             </div>
@@ -74,7 +74,7 @@ export default function CastManager({
               <button
                 type="button"
                 onClick={onOpenProfiles}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-indigo-400/50 bg-indigo-500/15 px-3.5 py-2 text-xs font-bold text-indigo-200 hover:bg-indigo-500/25 tabular-nums"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-500/15 px-3.5 py-2 text-xs font-bold text-amber-200 hover:bg-amber-500/25 tabular-nums"
               >
                 <ArrowRightLeft className="h-3.5 w-3.5" />
                 <span>Switch Profile ({profilesCount})</span>
@@ -83,7 +83,7 @@ export default function CastManager({
             <button
               type="button"
               onClick={() => onOpenAccount(player.id)}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#2A2E3F] bg-[#181B26] px-3.5 py-2 text-xs font-semibold text-[#F8FAFC] hover:border-[#3D435C]"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#3D322B] bg-[#201A16] px-3.5 py-2 text-xs font-semibold text-[#FAF6F0] hover:border-[#524339]"
             >
               <SlidersHorizontal className="h-3.5 w-3.5" />
               <span>Edit Player Profile</span>
@@ -91,7 +91,7 @@ export default function CastManager({
             <button
               type="button"
               onClick={onReturnToStart}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#2A2E3F] bg-[#181B26] px-3.5 py-2 text-xs font-semibold text-[#F8FAFC] hover:border-[#3D435C]"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#3D322B] bg-[#201A16] px-3.5 py-2 text-xs font-semibold text-[#FAF6F0] hover:border-[#524339]"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span>Switch Universe / Start Screen</span>
@@ -99,18 +99,18 @@ export default function CastManager({
           </div>
         </div>
 
-        <div className="mt-5 grid grid-cols-1 gap-3 border-t border-[#232634] pt-5 sm:grid-cols-2">
+        <div className="mt-5 grid grid-cols-1 gap-3 border-t border-[#2E2621] pt-5 sm:grid-cols-2">
           <button
             type="button"
             onClick={() => onSwitchGameMode('goal')}
             className={`rounded-xl border p-4 text-left transition-colors ${
               gameMode === 'goal'
-                ? 'border-indigo-400 bg-[#1B1F30] text-[#F8FAFC]'
-                : 'border-[#232634] bg-[#0D0F15] text-[#CBD5E1] hover:border-[#3D435C]'
+                ? 'border-amber-400 bg-[#261F1A] text-[#FAF6F0]'
+                : 'border-[#2E2621] bg-[#100D0B] text-[#D6C9BA] hover:border-[#524339]'
             }`}
           >
             <p className="text-sm font-bold">Goal / Story Mode</p>
-            <p className="mt-1 text-xs text-[#94A3B8]">
+            <p className="mt-1 text-xs text-[#A89B8E]">
               Play through sequential multi-act chapters and unlock 4 milestone quests per Act.
             </p>
           </button>
@@ -120,12 +120,12 @@ export default function CastManager({
             onClick={() => onSwitchGameMode('sandbox')}
             className={`rounded-xl border p-4 text-left transition-colors ${
               gameMode === 'sandbox'
-                ? 'border-indigo-400 bg-[#1B1F30] text-[#F8FAFC]'
-                : 'border-[#232634] bg-[#0D0F15] text-[#CBD5E1] hover:border-[#3D435C]'
+                ? 'border-amber-400 bg-[#261F1A] text-[#FAF6F0]'
+                : 'border-[#2E2621] bg-[#100D0B] text-[#D6C9BA] hover:border-[#524339]'
             }`}
           >
             <p className="text-sm font-bold">Free Sandbox Mode</p>
-            <p className="mt-1 text-xs text-[#94A3B8]">
+            <p className="mt-1 text-xs text-[#A89B8E]">
               Open-ended social simulation, unlimited drama, custom characters, and zero win/loss limits.
             </p>
           </button>
@@ -133,13 +133,13 @@ export default function CastManager({
       </section>
 
       {/* Cast Directory */}
-      <section className="rounded-2xl border border-[#232634] bg-[#12141C] p-4 sm:p-6 space-y-4">
+      <section className="rounded-2xl border border-[#2E2621] bg-[#161210] p-4 sm:p-6 space-y-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="text-lg font-bold text-[#F8FAFC]">
+            <h2 className="text-lg font-bold text-[#FAF6F0]">
               Universe Cast ({characters.length})
             </h2>
-            <p className="text-xs text-[#94A3B8]">
+            <p className="text-xs text-[#A89B8E]">
               Click any character to open their Account Page, adjust DM intensity, change portraits, or edit AI personality.
             </p>
           </div>
@@ -156,18 +156,18 @@ export default function CastManager({
         {/* Search & Filter */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#786B5E]" />
             <input
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search name, @handle, role, or faction..."
               aria-label="Search cast"
-              className="w-full rounded-xl border border-[#2A2E3F] bg-[#0D0F15] py-2.5 pl-10 pr-4 text-sm text-[#F8FAFC] placeholder:text-[#64748B] focus:border-indigo-400 focus:outline-none"
+              className="w-full rounded-xl border border-[#3D322B] bg-[#100D0B] py-2.5 pl-10 pr-4 text-sm text-[#FAF6F0] placeholder:text-[#786B5E] focus:border-amber-400 focus:outline-none"
             />
           </div>
 
-          <div className="no-scrollbar flex w-full sm:w-auto overflow-x-auto rounded-xl bg-[#181B26] p-1">
+          <div className="no-scrollbar flex w-full sm:w-auto overflow-x-auto rounded-xl bg-[#201A16] p-1">
             {(
               [
                 { id: 'all', label: 'All' },
@@ -181,7 +181,7 @@ export default function CastManager({
                 type="button"
                 onClick={() => setFilter(tab.id)}
                 className={`flex-1 sm:flex-initial rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-semibold whitespace-nowrap ${
-                  filter === tab.id ? 'bg-white text-zinc-950 shadow-sm' : 'text-[#94A3B8]'
+                  filter === tab.id ? 'bg-white text-zinc-950 shadow-sm' : 'text-[#A89B8E]'
                 }`}
               >
                 {tab.label}
@@ -199,33 +199,33 @@ export default function CastManager({
                 key={char.id}
                 type="button"
                 onClick={() => onOpenAccount(char.id)}
-                className="flex items-start gap-3.5 rounded-xl border border-[#232634] bg-[#0D0F15] p-4 text-left transition-colors hover:border-indigo-400/70 hover:bg-[#161924]"
+                className="flex items-start gap-3.5 rounded-xl border border-[#2E2621] bg-[#100D0B] p-4 text-left transition-colors hover:border-amber-400/70 hover:bg-[#1C1713]"
               >
                 <AvatarImage
                   src={char.avatar}
                   name={char.name}
-                  sizeClass="h-12 w-12 ring-1 ring-[#2A2E3F]"
+                  sizeClass="h-12 w-12 ring-1 ring-[#3D322B]"
                 />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="truncate text-sm font-bold text-[#F8FAFC]">
+                    <p className="truncate text-sm font-bold text-[#FAF6F0]">
                       {char.name}
                       {char.isBlocked ? ' · Blocked' : ''}
                     </p>
-                    <span className="text-xs font-semibold text-[#94A3B8] tabular-nums shrink-0">
+                    <span className="text-xs font-semibold text-[#A89B8E] tabular-nums shrink-0">
                       {formatCompactNumber(char.followers)} followers
                     </span>
                   </div>
-                  <p className="truncate text-xs text-[#94A3B8]">
+                  <p className="truncate text-xs text-[#A89B8E]">
                     {char.handle} · {char.role}
                   </p>
-                  <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-[#CBD5E1]">
+                  <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-[#D6C9BA]">
                     {char.bio}
                   </p>
                   {!char.isNewsAccount && (
                     <p
                       className={`mt-2 text-[11px] font-semibold tabular-nums ${
-                        char.isBlocked ? 'text-rose-400' : 'text-indigo-300'
+                        char.isBlocked ? 'text-rose-400' : 'text-amber-300'
                       }`}
                     >
                       {char.isBlocked

@@ -170,11 +170,11 @@ export default function FeedComposer({
   return (
     <section
       aria-label="Feed composer"
-      className="rounded-2xl border border-[#232634] bg-[#12141C] p-3.5 sm:p-5"
+      className="rounded-2xl border border-[#2E2621] bg-[#161210] p-3.5 sm:p-5"
     >
       {/* POST vs ACTIVITY Tabs */}
-      <div className="mb-3.5 sm:mb-4 flex flex-wrap items-center justify-between gap-2 sm:gap-4 border-b border-[#232634] pb-3">
-        <div role="tablist" aria-label="Composer mode" className="inline-flex rounded-xl bg-[#181B26] p-1">
+      <div className="mb-3.5 sm:mb-4 flex flex-wrap items-center justify-between gap-2 sm:gap-4 border-b border-[#2E2621] pb-3">
+        <div role="tablist" aria-label="Composer mode" className="inline-flex rounded-xl bg-[#201A16] p-1">
           <button
             type="button"
             role="tab"
@@ -183,7 +183,7 @@ export default function FeedComposer({
             className={`min-h-[36px] rounded-lg px-3.5 sm:px-4 py-1.5 text-xs font-bold tracking-wide transition-colors whitespace-nowrap ${
               tab === 'post'
                 ? 'bg-white text-zinc-950 shadow-sm'
-                : 'text-[#94A3B8] hover:text-white'
+                : 'text-[#A89B8E] hover:text-white'
             }`}
           >
             POST
@@ -196,13 +196,13 @@ export default function FeedComposer({
             className={`min-h-[36px] rounded-lg px-3.5 sm:px-4 py-1.5 text-xs font-bold tracking-wide transition-colors whitespace-nowrap ${
               tab === 'activity'
                 ? 'bg-white text-zinc-950 shadow-sm'
-                : 'text-[#94A3B8] hover:text-white'
+                : 'text-[#A89B8E] hover:text-white'
             }`}
           >
             ACTIVITY
           </button>
         </div>
-        <span className="text-[11px] sm:text-xs text-[#94A3B8] whitespace-nowrap">
+        <span className="text-[11px] sm:text-xs text-[#A89B8E] whitespace-nowrap">
           Unlimited actions
         </span>
       </div>
@@ -224,17 +224,17 @@ export default function FeedComposer({
               onChange={(e) => setPostText(e.target.value)}
               placeholder={`What's your status, ${player.name.split(' ')[0]}?`}
               aria-label="Compose status post"
-              className="w-full resize-none rounded-xl border border-[#2A2E3F] bg-[#0D0F15] p-3 text-sm text-[#F8FAFC] placeholder:text-[#64748B] focus:border-indigo-400 focus:outline-none"
+              className="w-full resize-none rounded-xl border border-[#3D322B] bg-[#100D0B] p-3 text-sm text-[#FAF6F0] placeholder:text-[#786B5E] focus:border-amber-400 focus:outline-none"
             />
           </div>
 
           {showImageInputs && (
-            <div className="rounded-xl border border-[#232634] bg-[#0D0F15] p-3 space-y-3">
+            <div className="rounded-xl border border-[#2E2621] bg-[#100D0B] p-3 space-y-3">
               {/* Pinterest & Internet Photo Search */}
               <div className="space-y-2">
                 <div className="flex gap-1.5">
                   <div className="relative flex-1">
-                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#64748B]" />
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#786B5E]" />
                     <input
                       type="text"
                       value={photoQuery}
@@ -247,7 +247,7 @@ export default function FeedComposer({
                       }}
                       placeholder="Search Pinterest & web photos (e.g. hogwarts library, quidditch)..."
                       aria-label="Search Pinterest and internet photos"
-                      className="w-full rounded-lg border border-[#2A2E3F] bg-[#12141C] py-1.5 pl-8 pr-3 text-xs text-[#F8FAFC] placeholder:text-[#64748B] focus:border-indigo-400 focus:outline-none"
+                      className="w-full rounded-lg border border-[#3D322B] bg-[#161210] py-1.5 pl-8 pr-3 text-xs text-[#FAF6F0] placeholder:text-[#786B5E] focus:border-amber-400 focus:outline-none"
                     />
                   </div>
                   <button
@@ -272,8 +272,8 @@ export default function FeedComposer({
                         }}
                         className={`group relative overflow-hidden rounded-lg border transition-all ${
                           postImage === item.url
-                            ? 'border-indigo-400 ring-2 ring-indigo-400'
-                            : 'border-[#232634] hover:border-[#3D435C]'
+                            ? 'border-amber-400 ring-2 ring-amber-400'
+                            : 'border-[#2E2621] hover:border-[#524339]'
                         }`}
                       >
                         <img
@@ -294,8 +294,8 @@ export default function FeedComposer({
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 border-t border-[#1D202C] pt-2.5">
-                <label className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#2A2E3F] bg-[#181B26] px-3 py-1.5 text-xs font-semibold text-[#F8FAFC] hover:border-[#3D435C]">
+              <div className="flex flex-wrap items-center gap-2 border-t border-[#201A16] pt-2.5">
+                <label className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#3D322B] bg-[#201A16] px-3 py-1.5 text-xs font-semibold text-[#FAF6F0] hover:border-[#524339]">
                   <ImagePlus className="h-4 w-4" />
                   <span>Upload Image</span>
                   <input
@@ -310,7 +310,7 @@ export default function FeedComposer({
                   value={customImageUrl}
                   onChange={(e) => setCustomImageUrl(e.target.value)}
                   placeholder="Or paste image URL..."
-                  className="min-w-[160px] flex-1 rounded-lg border border-[#2A2E3F] bg-[#12141C] px-3 py-1.5 text-xs text-[#F8FAFC] placeholder:text-[#64748B] focus:border-indigo-400 focus:outline-none"
+                  className="min-w-[160px] flex-1 rounded-lg border border-[#3D322B] bg-[#161210] px-3 py-1.5 text-xs text-[#FAF6F0] placeholder:text-[#786B5E] focus:border-amber-400 focus:outline-none"
                 />
                 <button
                   type="button"
@@ -322,7 +322,7 @@ export default function FeedComposer({
                       setPostError('Enter a valid http(s) image URL.');
                     }
                   }}
-                  className="min-h-[38px] rounded-lg border border-[#2A2E3F] bg-[#181B26] px-3 py-1.5 text-xs font-semibold text-[#F8FAFC] hover:border-[#3D435C]"
+                  className="min-h-[38px] rounded-lg border border-[#3D322B] bg-[#201A16] px-3 py-1.5 text-xs font-semibold text-[#FAF6F0] hover:border-[#524339]"
                 >
                   Apply
                 </button>
@@ -334,7 +334,7 @@ export default function FeedComposer({
                       key={p.label}
                       type="button"
                       onClick={() => setPostImage(p.image)}
-                      className="rounded-lg border border-[#2A2E3F] bg-[#181B26] px-2.5 py-1 text-xs font-medium text-[#CBD5E1] hover:border-indigo-400"
+                      className="rounded-lg border border-[#3D322B] bg-[#201A16] px-2.5 py-1 text-xs font-medium text-[#D6C9BA] hover:border-amber-400"
                     >
                       {p.label}
                     </button>
@@ -345,7 +345,7 @@ export default function FeedComposer({
           )}
 
           {postImage && (
-            <div className="relative overflow-hidden rounded-xl border border-[#232634]">
+            <div className="relative overflow-hidden rounded-xl border border-[#2E2621]">
               <img
                 src={postImage}
                 alt="Post attachment preview"
@@ -369,7 +369,7 @@ export default function FeedComposer({
             <button
               type="button"
               onClick={() => setShowImageInputs((v) => !v)}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-[#94A3B8] hover:bg-[#181B26] hover:text-white"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-[#A89B8E] hover:bg-[#201A16] hover:text-white"
             >
               <ImagePlus className="h-4 w-4" />
               <span>{showImageInputs ? 'Hide Photo Options' : 'Attach Photo'}</span>
@@ -390,11 +390,11 @@ export default function FeedComposer({
           {!draft ? (
             <>
               <div>
-                <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-[#CBD5E1]">
+                <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-[#D6C9BA]">
                   <Users className="h-3.5 w-3.5" />
                   <span>Select Attending Characters ({selectedIds.length})</span>
                 </p>
-                <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-[#232634] bg-[#0D0F15] p-2.5">
+                <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-[#2E2621] bg-[#100D0B] p-2.5">
                   {selectableNpcs.map((npc) => {
                     const active = selectedIds.includes(npc.id);
                     return (
@@ -404,8 +404,8 @@ export default function FeedComposer({
                         onClick={() => toggleAttendee(npc.id)}
                         className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
                           active
-                            ? 'border-indigo-400 bg-indigo-500/20 text-white'
-                            : 'border-[#232634] bg-[#181B26] text-[#CBD5E1] hover:border-[#3D435C]'
+                            ? 'border-amber-400 bg-amber-500/20 text-white'
+                            : 'border-[#2E2621] bg-[#201A16] text-[#D6C9BA] hover:border-[#524339]'
                         }`}
                       >
                         <AvatarImage src={npc.avatar} name={npc.name} sizeClass="h-4 w-4" />
@@ -420,7 +420,7 @@ export default function FeedComposer({
                 <div>
                   <label
                     htmlFor="activity-time"
-                    className="mb-1 block text-xs font-semibold text-[#CBD5E1]"
+                    className="mb-1 block text-xs font-semibold text-[#D6C9BA]"
                   >
                     Time & Setting
                   </label>
@@ -430,11 +430,11 @@ export default function FeedComposer({
                     value={timeSetting}
                     onChange={(e) => setTimeSetting(e.target.value)}
                     placeholder="e.g. Rainy Night · Astronomy Tower"
-                    className="w-full rounded-xl border border-[#2A2E3F] bg-[#0D0F15] px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:border-indigo-400 focus:outline-none"
+                    className="w-full rounded-xl border border-[#3D322B] bg-[#100D0B] px-3.5 py-2.5 text-sm text-[#FAF6F0] focus:border-amber-400 focus:outline-none"
                   />
                 </div>
                 <div className="flex items-end">
-                  <p className="text-xs leading-relaxed text-[#94A3B8]">
+                  <p className="text-xs leading-relaxed text-[#A89B8E]">
                     Finalized activities update Reputation and Relationships, save to Activities History, and leak exclusively through Anonymous News Accounts.
                   </p>
                 </div>
@@ -443,7 +443,7 @@ export default function FeedComposer({
               <div>
                 <label
                   htmlFor="activity-prompt"
-                  className="mb-1 block text-xs font-semibold text-[#CBD5E1]"
+                  className="mb-1 block text-xs font-semibold text-[#D6C9BA]"
                 >
                   What Happens in This Scene?
                 </label>
@@ -453,7 +453,7 @@ export default function FeedComposer({
                   value={activityPrompt}
                   onChange={(e) => setActivityPrompt(e.target.value)}
                   placeholder="Describe the confrontation, secret meetup, duel, or late-night conversation..."
-                  className="w-full resize-none rounded-xl border border-[#2A2E3F] bg-[#0D0F15] p-3 text-sm text-[#F8FAFC] placeholder:text-[#64748B] focus:border-indigo-400 focus:outline-none"
+                  className="w-full resize-none rounded-xl border border-[#3D322B] bg-[#100D0B] p-3 text-sm text-[#FAF6F0] placeholder:text-[#786B5E] focus:border-amber-400 focus:outline-none"
                 />
               </div>
 
@@ -476,12 +476,12 @@ export default function FeedComposer({
           ) : (
             /* Generated Scene Review with Separated Narration & Spoken Speech Cards */
             <div className="space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#232634] pb-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#2E2621] pb-3">
                 <div>
-                  <h3 className="text-sm font-bold text-[#F8FAFC]">Activity Scene Draft</h3>
-                  <p className="text-xs text-[#94A3B8]">{draft.timeSetting}</p>
+                  <h3 className="text-sm font-bold text-[#FAF6F0]">Activity Scene Draft</h3>
+                  <p className="text-xs text-[#A89B8E]">{draft.timeSetting}</p>
                 </div>
-                <div className="text-xs font-semibold text-[#CBD5E1] tabular-nums">
+                <div className="text-xs font-semibold text-[#D6C9BA] tabular-nums">
                   Reputation {draft.repDelta >= 0 ? `+${draft.repDelta}` : draft.repDelta}
                 </div>
               </div>
@@ -492,19 +492,19 @@ export default function FeedComposer({
                   seg.type === 'dialogue' ? (
                     <div
                       key={`seg-${idx}`}
-                      className="rounded-xl border border-[#2A2E3F] bg-[#181B26] px-4 py-3.5"
+                      className="rounded-xl border border-[#3D322B] bg-[#201A16] px-4 py-3.5"
                     >
-                      <p className="mb-1.5 text-xs font-bold tracking-wide text-indigo-300">
+                      <p className="mb-1.5 text-xs font-bold tracking-wide text-amber-300">
                         {seg.speakerName || 'Speaker'}
                       </p>
-                      <p className="text-sm leading-relaxed text-[#F8FAFC]">
+                      <p className="text-sm leading-relaxed text-[#FAF6F0]">
                         &ldquo;{seg.text}&rdquo;
                       </p>
                     </div>
                   ) : (
                     <p
                       key={`seg-${idx}`}
-                      className="px-1 py-1 text-sm leading-7 text-[#CBD5E1]"
+                      className="px-1 py-1 text-sm leading-7 text-[#D6C9BA]"
                     >
                       {seg.text}
                     </p>
@@ -517,17 +517,17 @@ export default function FeedComposer({
                 <p className="text-xs font-bold text-amber-300">
                   Upcoming Anonymous Leak Preview
                 </p>
-                <p className="mt-1 text-xs font-semibold text-[#F8FAFC]">{draft.leakHeadline}</p>
-                <p className="mt-1 text-xs leading-relaxed text-[#CBD5E1]">
+                <p className="mt-1 text-xs font-semibold text-[#FAF6F0]">{draft.leakHeadline}</p>
+                <p className="mt-1 text-xs leading-relaxed text-[#D6C9BA]">
                   {draft.leakPostBody}
                 </p>
               </div>
 
               {/* Revise / Alter Prompt */}
-              <div className="space-y-2 border-t border-[#232634] pt-3">
+              <div className="space-y-2 border-t border-[#2E2621] pt-3">
                 <label
                   htmlFor="activity-revision"
-                  className="block text-xs font-semibold text-[#CBD5E1]"
+                  className="block text-xs font-semibold text-[#D6C9BA]"
                 >
                   Alter or Revise Scene Before Finalizing (Optional)
                 </label>
@@ -538,13 +538,13 @@ export default function FeedComposer({
                     value={revisionPrompt}
                     onChange={(e) => setRevisionPrompt(e.target.value)}
                     placeholder="e.g. Make Draco apologize quietly, or add more tension..."
-                    className="flex-1 rounded-xl border border-[#2A2E3F] bg-[#0D0F15] px-3.5 py-2 text-sm text-[#F8FAFC] placeholder:text-[#64748B] focus:border-indigo-400 focus:outline-none"
+                    className="flex-1 rounded-xl border border-[#3D322B] bg-[#100D0B] px-3.5 py-2 text-sm text-[#FAF6F0] placeholder:text-[#786B5E] focus:border-amber-400 focus:outline-none"
                   />
                   <button
                     type="button"
                     disabled={isGeneratingActivity}
                     onClick={() => handleGenerateScene(true)}
-                    className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[#2E3348] bg-[#181B26] px-4 py-2 text-xs font-semibold text-[#F8FAFC] hover:border-[#3D435C] disabled:opacity-50"
+                    className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[#3D322B] bg-[#201A16] px-4 py-2 text-xs font-semibold text-[#FAF6F0] hover:border-[#524339] disabled:opacity-50"
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
                     <span>{isGeneratingActivity ? 'Revising...' : 'Revise Scene'}</span>
@@ -560,7 +560,7 @@ export default function FeedComposer({
                 <button
                   type="button"
                   onClick={() => setDraft(null)}
-                  className="min-h-[40px] rounded-xl border border-[#2A2E3F] px-4 py-2 text-xs font-semibold text-[#CBD5E1] hover:bg-[#181B26]"
+                  className="min-h-[40px] rounded-xl border border-[#3D322B] px-4 py-2 text-xs font-semibold text-[#D6C9BA] hover:bg-[#201A16]"
                 >
                   Discard Draft
                 </button>

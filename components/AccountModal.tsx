@@ -237,24 +237,24 @@ export default function AccountModal({
         aria-label={`${character.name} account page`}
         className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-6 backdrop-blur-sm"
       >
-      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#232634] bg-[#12141C] shadow-2xl">
+      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#2E2621] bg-[#161210] shadow-2xl">
         {/* Header Bar */}
-        <div className="flex items-center justify-between border-b border-[#232634] px-4 py-3.5 sm:px-6 sm:py-4">
+        <div className="flex items-center justify-between border-b border-[#2E2621] px-4 py-3.5 sm:px-6 sm:py-4">
           <div>
-            <h2 className="text-base font-bold text-[#F8FAFC]">
+            <h2 className="text-base font-bold text-[#FAF6F0]">
               {isPlayer
                 ? 'Your Account'
                 : character.isNewsAccount
                   ? 'Anonymous News Wire'
                   : 'Character Account'}
             </h2>
-            <p className="text-xs text-[#94A3B8]">{character.handle}</p>
+            <p className="text-xs text-[#A89B8E]">{character.handle}</p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close account modal"
-            className="flex h-10 w-10 items-center justify-center rounded-lg text-[#94A3B8] hover:bg-[#181B26] hover:text-white"
+            className="flex h-10 w-10 items-center justify-center rounded-lg text-[#A89B8E] hover:bg-[#201A16] hover:text-white"
           >
             <X className="h-5 w-5" />
           </button>
@@ -269,25 +269,25 @@ export default function AccountModal({
                 <AvatarImage
                   src={character.avatar}
                   name={character.name}
-                  sizeClass="h-20 w-20 ring-2 ring-[#2E3348]"
+                  sizeClass="h-20 w-20 ring-2 ring-[#3D322B]"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPortraitPicker((v) => !v)}
                   aria-label="Change profile picture"
                   title="Change Profile Picture"
-                  className="absolute -bottom-1 -right-1 flex h-8 w-8 items-center justify-center rounded-full border border-[#2E3348] bg-[#181B26] text-[#F8FAFC] shadow-sm hover:bg-[#232738]"
+                  className="absolute -bottom-1 -right-1 flex h-8 w-8 items-center justify-center rounded-full border border-[#3D322B] bg-[#201A16] text-[#FAF6F0] shadow-sm hover:bg-[#2E2621]"
                 >
                   <Camera className="h-4 w-4" />
                 </button>
               </div>
               <div>
-                <h3 className="text-xl font-bold text-[#F8FAFC]">{character.name}</h3>
-                <p className="text-xs font-medium text-[#94A3B8]">
+                <h3 className="text-xl font-bold text-[#FAF6F0]">{character.name}</h3>
+                <p className="text-xs font-medium text-[#A89B8E]">
                   {character.handle} · {character.role}
                   {character.faction ? ` · ${character.faction}` : ''}
                 </p>
-                <p className="mt-2 max-w-md text-sm leading-relaxed text-[#CBD5E1]">
+                <p className="mt-2 max-w-md text-sm leading-relaxed text-[#D6C9BA]">
                   {character.bio}
                 </p>
               </div>
@@ -301,7 +301,7 @@ export default function AccountModal({
                     onClose();
                     onOpenProfiles();
                   }}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-indigo-400/50 bg-indigo-500/15 px-3.5 py-2 text-xs font-bold text-indigo-200 hover:bg-indigo-500/25"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-500/15 px-3.5 py-2 text-xs font-bold text-amber-200 hover:bg-amber-500/25"
                 >
                   <ArrowRightLeft className="h-3.5 w-3.5" />
                   <span>Switch Profile</span>
@@ -313,7 +313,7 @@ export default function AccountModal({
                   setEditing((v) => !v);
                   setConfirmDelete(false);
                 }}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#2A2E3F] bg-[#181B26] px-3.5 py-2 text-xs font-semibold text-[#F8FAFC] hover:border-[#3D435C]"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#3D322B] bg-[#201A16] px-3.5 py-2 text-xs font-semibold text-[#FAF6F0] hover:border-[#524339]"
               >
                 <Edit3 className="h-3.5 w-3.5" />
                 <span>{editing ? 'Cancel Edit' : 'Edit Character'}</span>
@@ -365,19 +365,19 @@ export default function AccountModal({
 
           {/* Portrait Picker Drawer */}
           {showPortraitPicker && (
-            <div className="rounded-xl border border-[#232634] bg-[#0D0F15] p-4 space-y-3">
+            <div className="rounded-xl border border-[#2E2621] bg-[#100D0B] p-4 space-y-3">
               <div className="flex items-center justify-between">
-                <p className="text-xs font-bold text-[#F8FAFC]">Change Profile Picture</p>
+                <p className="text-xs font-bold text-[#FAF6F0]">Change Profile Picture</p>
                 <button
                   type="button"
                   onClick={() => setShowPortraitPicker(false)}
-                  className="text-xs font-medium text-[#94A3B8] hover:text-white"
+                  className="text-xs font-medium text-[#A89B8E] hover:text-white"
                 >
                   Close
                 </button>
               </div>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <label className="flex min-h-[40px] cursor-pointer items-center justify-center gap-2 rounded-lg border border-[#2A2E3F] bg-[#181B26] px-3 py-2 text-xs font-semibold text-[#F8FAFC] hover:border-[#3D435C]">
+                <label className="flex min-h-[40px] cursor-pointer items-center justify-center gap-2 rounded-lg border border-[#3D322B] bg-[#201A16] px-3 py-2 text-xs font-semibold text-[#FAF6F0] hover:border-[#524339]">
                   <span>Upload Local Photo</span>
                   <input type="file" accept="image/*" onChange={handleFileAvatar} className="sr-only" />
                 </label>
@@ -387,7 +387,7 @@ export default function AccountModal({
                     value={avatarUrlInput}
                     onChange={(e) => setAvatarUrlInput(e.target.value)}
                     placeholder="Custom image URL..."
-                    className="min-w-0 flex-1 rounded-lg border border-[#2A2E3F] bg-[#12141C] px-3 py-2 text-xs text-[#F8FAFC] placeholder:text-[#64748B]"
+                    className="min-w-0 flex-1 rounded-lg border border-[#3D322B] bg-[#161210] px-3 py-2 text-xs text-[#FAF6F0] placeholder:text-[#786B5E]"
                   />
                   <button
                     type="button"
@@ -400,7 +400,7 @@ export default function AccountModal({
               </div>
               {avatarError && <p className="text-xs font-medium text-rose-400">{avatarError}</p>}
               <div>
-                <p className="mb-2 text-[11px] font-semibold text-[#94A3B8]">Built-In Portraits</p>
+                <p className="mb-2 text-[11px] font-semibold text-[#A89B8E]">Built-In Portraits</p>
                 <div className="grid grid-cols-5 gap-2">
                   {BUILTIN_PORTRAITS.map((preset) => (
                     <button
@@ -411,7 +411,7 @@ export default function AccountModal({
                         setShowPortraitPicker(false);
                       }}
                       title={preset.label}
-                      className="overflow-hidden rounded-xl border border-[#2A2E3F] bg-[#181B26] p-1 hover:border-indigo-400"
+                      className="overflow-hidden rounded-xl border border-[#3D322B] bg-[#201A16] p-1 hover:border-amber-400"
                     >
                       <AvatarImage src={preset.url} name={preset.label} sizeClass="h-12 w-full rounded-lg" />
                     </button>
@@ -422,36 +422,36 @@ export default function AccountModal({
           )}
 
           {/* Key Stats Row (Followers & Reputation ONLY — No Aura) */}
-          <div className="grid grid-cols-2 gap-4 border-y border-[#232634] py-4 text-center">
+          <div className="grid grid-cols-2 gap-4 border-y border-[#2E2621] py-4 text-center">
             <div>
-              <p className="text-lg font-bold text-[#F8FAFC] tabular-nums">
+              <p className="text-lg font-bold text-[#FAF6F0] tabular-nums">
                 {formatCompactNumber(character.followers)}
               </p>
-              <p className="text-xs text-[#94A3B8]">Followers</p>
+              <p className="text-xs text-[#A89B8E]">Followers</p>
             </div>
             <div>
-              <p className="text-lg font-bold text-[#F8FAFC] tabular-nums">
+              <p className="text-lg font-bold text-[#FAF6F0] tabular-nums">
                 {character.reputation} / 100
               </p>
-              <p className="text-xs text-[#94A3B8]">Reputation</p>
+              <p className="text-xs text-[#A89B8E]">Reputation</p>
             </div>
           </div>
 
           {/* Relationship Thresholds, Emoji & DM Intensity (for non-player) */}
           {!isPlayer && (
-            <div className="rounded-xl border border-[#232634] bg-[#0D0F15] p-4 space-y-3">
+            <div className="rounded-xl border border-[#2E2621] bg-[#100D0B] p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <p className="text-xs font-semibold text-[#94A3B8]">
+                  <p className="text-xs font-semibold text-[#A89B8E]">
                     {getDynamicEmoji(character.specialDynamic)} Dynamic: {character.specialDynamic}
                     {!character.isNewsAccount && ` · DM Intensity: ${dmFrequency.toUpperCase()}`}
                   </p>
-                  <p className="mt-0.5 text-sm font-bold text-[#F8FAFC] tabular-nums">
+                  <p className="mt-0.5 text-sm font-bold text-[#FAF6F0] tabular-nums">
                     {tierInfo.emoji} {tierInfo.tierLabel} (
                     {tierInfo.score >= 0 ? `+${tierInfo.score}` : tierInfo.score})
                   </p>
                 </div>
-                <p className="text-xs font-medium text-[#CBD5E1] tabular-nums">
+                <p className="text-xs font-medium text-[#D6C9BA] tabular-nums">
                   {tierInfo.nextTierLabel
                     ? `${tierInfo.pointsToNextTier} pts to ${tierInfo.nextEmoji} ${tierInfo.nextTierLabel} (${tierInfo.nextThreshold! >= 0 ? `+${tierInfo.nextThreshold}` : tierInfo.nextThreshold})`
                     : 'Highest Relationship Tier Reached'}
@@ -459,26 +459,26 @@ export default function AccountModal({
               </div>
 
               {/* Progress Bar across -100 to +100 */}
-              <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#1D2130]">
+              <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#261F1A]">
                 <div
                   className={`h-full transition-all ${
                     tierInfo.score >= 20
                       ? 'bg-emerald-500'
                       : tierInfo.score <= -20
                         ? 'bg-rose-500'
-                        : 'bg-indigo-400'
+                        : 'bg-amber-400'
                   }`}
                   style={{ width: `${Math.round(((tierInfo.score + 100) / 200) * 100)}%` }}
                 />
               </div>
 
               {/* Exact Boundaries Legend with Emojis */}
-              <div className="flex flex-wrap justify-between gap-2 text-[11px] text-[#94A3B8] tabular-nums">
+              <div className="flex flex-wrap justify-between gap-2 text-[11px] text-[#A89B8E] tabular-nums">
                 {RELATIONSHIP_TIERS.map((t) => (
                   <span
                     key={t.label}
                     className={
-                      tierInfo.tierLabel === t.label ? 'font-bold text-[#F8FAFC]' : ''
+                      tierInfo.tierLabel === t.label ? 'font-bold text-[#FAF6F0]' : ''
                     }
                   >
                     {t.emoji} {t.min >= 0 ? `+${t.min}` : t.min} {t.label}
@@ -492,56 +492,56 @@ export default function AccountModal({
           {editing && (
             <form
               onSubmit={handleSaveDetails}
-              className="space-y-3.5 rounded-xl border border-[#232634] bg-[#0D0F15] p-4"
+              className="space-y-3.5 rounded-xl border border-[#2E2621] bg-[#100D0B] p-4"
             >
-              <p className="text-xs font-bold text-[#F8FAFC]">Edit Profile & AI Personality</p>
+              <p className="text-xs font-bold text-[#FAF6F0]">Edit Profile & AI Personality</p>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-[#CBD5E1]">Name</label>
+                  <label className="mb-1 block text-xs font-semibold text-[#D6C9BA]">Name</label>
                   <input
                     type="text"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    className="w-full rounded-lg border border-[#2A2E3F] bg-[#12141C] px-3 py-2 text-sm text-[#F8FAFC]"
+                    className="w-full rounded-lg border border-[#3D322B] bg-[#161210] px-3 py-2 text-sm text-[#FAF6F0]"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-[#CBD5E1]">Handle</label>
+                  <label className="mb-1 block text-xs font-semibold text-[#D6C9BA]">Handle</label>
                   <input
                     type="text"
                     value={handle}
                     onChange={(e) => setHandle(e.target.value)}
-                    className="w-full rounded-lg border border-[#2A2E3F] bg-[#12141C] px-3 py-2 text-sm text-[#F8FAFC]"
+                    className="w-full rounded-lg border border-[#3D322B] bg-[#161210] px-3 py-2 text-sm text-[#FAF6F0]"
                   />
                 </div>
               </div>
               <div>
-                <label className="mb-1 block text-xs font-semibold text-[#CBD5E1]">Role / Title</label>
+                <label className="mb-1 block text-xs font-semibold text-[#D6C9BA]">Role / Title</label>
                 <input
                   type="text"
                   value={role}
                   onChange={(e) => setRole(e.target.value)}
-                  className="w-full rounded-lg border border-[#2A2E3F] bg-[#12141C] px-3 py-2 text-sm text-[#F8FAFC]"
+                  className="w-full rounded-lg border border-[#3D322B] bg-[#161210] px-3 py-2 text-sm text-[#FAF6F0]"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-semibold text-[#CBD5E1]">Bio</label>
+                <label className="mb-1 block text-xs font-semibold text-[#D6C9BA]">Bio</label>
                 <textarea
                   rows={2}
                   value={bio}
                   onChange={(e) => setBio(e.target.value)}
-                  className="w-full rounded-lg border border-[#2A2E3F] bg-[#12141C] px-3 py-2 text-sm text-[#F8FAFC]"
+                  className="w-full rounded-lg border border-[#3D322B] bg-[#161210] px-3 py-2 text-sm text-[#FAF6F0]"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-semibold text-[#CBD5E1]">
+                <label className="mb-1 block text-xs font-semibold text-[#D6C9BA]">
                   Personality (Directly guides AI posts, comments & DMs)
                 </label>
                 <textarea
                   rows={2}
                   value={personality}
                   onChange={(e) => setPersonality(e.target.value)}
-                  className="w-full rounded-lg border border-[#2A2E3F] bg-[#12141C] px-3 py-2 text-sm text-[#F8FAFC]"
+                  className="w-full rounded-lg border border-[#3D322B] bg-[#161210] px-3 py-2 text-sm text-[#FAF6F0]"
                 />
               </div>
 
@@ -549,7 +549,7 @@ export default function AccountModal({
                 <div className="space-y-3">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
-                      <label className="mb-1 block text-xs font-semibold text-[#CBD5E1]">
+                      <label className="mb-1 block text-xs font-semibold text-[#D6C9BA]">
                         Special Dynamic
                       </label>
                       <select
@@ -559,7 +559,7 @@ export default function AccountModal({
                             : '__custom__'
                         }
                         onChange={(e) => setSpecialDynamic(e.target.value)}
-                        className="w-full rounded-lg border border-[#2A2E3F] bg-[#12141C] px-3 py-2 text-sm text-[#F8FAFC]"
+                        className="w-full rounded-lg border border-[#3D322B] bg-[#161210] px-3 py-2 text-sm text-[#FAF6F0]"
                       >
                         {SPECIAL_DYNAMICS.map((d) => (
                           <option key={d} value={d}>
@@ -574,12 +574,12 @@ export default function AccountModal({
                           value={customDynamic}
                           onChange={(e) => setCustomDynamic(e.target.value)}
                           placeholder="Enter custom dynamic..."
-                          className="mt-2 w-full rounded-lg border border-[#2A2E3F] bg-[#12141C] px-3 py-2 text-xs text-[#F8FAFC]"
+                          className="mt-2 w-full rounded-lg border border-[#3D322B] bg-[#161210] px-3 py-2 text-xs text-[#FAF6F0]"
                         />
                       )}
                     </div>
                     <div>
-                      <label className="mb-1 block text-xs font-semibold text-[#CBD5E1] tabular-nums">
+                      <label className="mb-1 block text-xs font-semibold text-[#D6C9BA] tabular-nums">
                         Relationship Score ({tierInfo.emoji} {relationshipScore})
                       </label>
                       <input
@@ -588,14 +588,14 @@ export default function AccountModal({
                         max={100}
                         value={relationshipScore}
                         onChange={(e) => setRelationshipScore(Number(e.target.value))}
-                        className="mt-2 w-full accent-indigo-500"
+                        className="mt-2 w-full accent-amber-500"
                       />
                     </div>
                   </div>
 
                   {!character.isNewsAccount && (
                     <div>
-                      <label className="mb-1.5 block text-xs font-semibold text-[#CBD5E1]">
+                      <label className="mb-1.5 block text-xs font-semibold text-[#D6C9BA]">
                         DM Intensity (How often they proactively message you)
                       </label>
                       <div className="grid grid-cols-3 gap-2">
@@ -606,8 +606,8 @@ export default function AccountModal({
                             onClick={() => setDmFrequency(opt.value)}
                             className={`rounded-xl border p-2.5 text-left transition-colors ${
                               dmFrequency === opt.value
-                                ? 'border-indigo-400 bg-indigo-500/15 text-[#F8FAFC]'
-                                : 'border-[#232634] bg-[#12141C] text-[#94A3B8] hover:border-[#3D435C]'
+                                ? 'border-amber-400 bg-amber-500/15 text-[#FAF6F0]'
+                                : 'border-[#2E2621] bg-[#161210] text-[#A89B8E] hover:border-[#524339]'
                             }`}
                           >
                             <p className="text-xs font-bold">{opt.label}</p>
@@ -623,13 +623,13 @@ export default function AccountModal({
               )}
 
               {/* Profile Gallery Photos (5 Frames) */}
-              <div className="space-y-3 rounded-xl border border-[#232634] bg-[#0E1017] p-3.5">
+              <div className="space-y-3 rounded-xl border border-[#2E2621] bg-[#161210] p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <label className="block text-xs font-semibold text-[#CBD5E1]">
+                    <label className="block text-xs font-semibold text-[#D6C9BA]">
                       Profile Gallery Photos (5 Frames)
                     </label>
-                    <p className="text-[11px] text-[#94A3B8]">
+                    <p className="text-[11px] text-[#A89B8E]">
                       Upload photos directly from your device or paste aesthetic image URLs.
                     </p>
                   </div>
@@ -646,13 +646,13 @@ export default function AccountModal({
                     return (
                       <div
                         key={slotIdx}
-                        className="flex flex-col gap-2 rounded-xl border border-[#232634] bg-[#12141C] p-2.5 sm:flex-row sm:items-center"
+                        className="flex flex-col gap-2 rounded-xl border border-[#2E2621] bg-[#161210] p-2.5 sm:flex-row sm:items-center"
                       >
                         <div className="flex items-center gap-2.5 shrink-0">
                           <button
                             type="button"
                             onClick={() => setLightboxIndex(slotIdx)}
-                            className="group relative h-12 w-12 overflow-hidden rounded-lg border border-[#2A2E3F] bg-[#181B26] shrink-0 text-left focus:outline-none focus:ring-1 focus:ring-indigo-400"
+                            className="group relative h-12 w-12 overflow-hidden rounded-lg border border-[#3D322B] bg-[#201A16] shrink-0 text-left focus:outline-none focus:ring-1 focus:ring-amber-400"
                             title="Click to preview full photo"
                           >
                             <img
@@ -665,7 +665,7 @@ export default function AccountModal({
                               <ZoomIn className="h-3.5 w-3.5 text-white" />
                             </div>
                           </button>
-                          <span className="text-xs font-bold text-[#F8FAFC] w-16">
+                          <span className="text-xs font-bold text-[#FAF6F0] w-16">
                             Frame {slotIdx + 1}
                           </span>
                         </div>
@@ -680,11 +680,11 @@ export default function AccountModal({
                               setGalleryPhotos(next);
                             }}
                             placeholder="Image URL or upload from device →"
-                            className="min-w-0 flex-1 rounded-lg border border-[#2A2E3F] bg-[#0D0F15] px-3 py-1.5 text-xs text-[#F8FAFC] placeholder:text-[#64748B]"
+                            className="min-w-0 flex-1 rounded-lg border border-[#3D322B] bg-[#100D0B] px-3 py-1.5 text-xs text-[#FAF6F0] placeholder:text-[#786B5E]"
                           />
 
-                          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#2A2E3F] bg-[#181B26] px-3 py-1.5 text-xs font-semibold text-[#F8FAFC] hover:border-indigo-400 hover:bg-[#202434] transition-colors whitespace-nowrap shrink-0">
-                            <Upload className="h-3.5 w-3.5 text-indigo-400" />
+                          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#3D322B] bg-[#201A16] px-3 py-1.5 text-xs font-semibold text-[#FAF6F0] hover:border-amber-400 hover:bg-[#261F1A] transition-colors whitespace-nowrap shrink-0">
+                            <Upload className="h-3.5 w-3.5 text-amber-400" />
                             <span>From Device</span>
                             <input
                               type="file"
@@ -702,7 +702,7 @@ export default function AccountModal({
                               setGalleryPhotos(next);
                             }}
                             title="Reset to default Pinterest aesthetic"
-                            className="rounded-lg border border-[#2A2E3F] px-2 py-1.5 text-[11px] font-medium text-[#94A3B8] hover:bg-[#181B26] hover:text-[#F8FAFC] whitespace-nowrap"
+                            className="rounded-lg border border-[#3D322B] px-2 py-1.5 text-[11px] font-medium text-[#A89B8E] hover:bg-[#201A16] hover:text-[#FAF6F0] whitespace-nowrap"
                           >
                             Reset
                           </button>
@@ -713,7 +713,7 @@ export default function AccountModal({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#1D202C]">
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#201A16]">
                 {!isPlayer && onDeleteCharacter ? (
                   confirmDelete ? (
                     <div className="flex flex-wrap items-center gap-2">
@@ -730,7 +730,7 @@ export default function AccountModal({
                       <button
                         type="button"
                         onClick={() => setConfirmDelete(false)}
-                        className="rounded-lg border border-[#2A2E3F] px-3 py-1.5 text-xs font-semibold text-[#CBD5E1] hover:bg-[#181B26]"
+                        className="rounded-lg border border-[#3D322B] px-3 py-1.5 text-xs font-semibold text-[#D6C9BA] hover:bg-[#201A16]"
                       >
                         Keep
                       </button>
@@ -756,7 +756,7 @@ export default function AccountModal({
                       setEditing(false);
                       setConfirmDelete(false);
                     }}
-                    className="rounded-lg border border-[#2A2E3F] px-4 py-2 text-xs font-semibold text-[#CBD5E1]"
+                    className="rounded-lg border border-[#3D322B] px-4 py-2 text-xs font-semibold text-[#D6C9BA]"
                   >
                     Cancel
                   </button>
@@ -775,14 +775,14 @@ export default function AccountModal({
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h4 className="text-xs font-bold uppercase tracking-wider text-[#94A3B8]">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-[#A89B8E]">
                   Profile Gallery (5 Frames)
                 </h4>
-                <p className="text-[11px] text-[#64748B]">Click any photo to open full view</p>
+                <p className="text-[11px] text-[#786B5E]">Click any photo to open full view</p>
               </div>
 
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#2A2E3F] bg-[#181B26] px-3 py-1.5 text-xs font-semibold text-[#F8FAFC] hover:border-indigo-400 hover:bg-[#202434] transition-colors">
-                <Upload className="h-3.5 w-3.5 text-indigo-400" />
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#3D322B] bg-[#201A16] px-3 py-1.5 text-xs font-semibold text-[#FAF6F0] hover:border-amber-400 hover:bg-[#261F1A] transition-colors">
+                <Upload className="h-3.5 w-3.5 text-amber-400" />
                 <span>Upload from Device</span>
                 <input
                   type="file"
@@ -803,7 +803,7 @@ export default function AccountModal({
                   key={idx}
                   type="button"
                   onClick={() => setLightboxIndex(idx)}
-                  className="group relative aspect-square overflow-hidden rounded-xl border border-[#232634] bg-[#0D0F15] text-left transition-all hover:border-indigo-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                  className="group relative aspect-square overflow-hidden rounded-xl border border-[#2E2621] bg-[#100D0B] text-left transition-all hover:border-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
                   title={`Open Frame ${idx + 1} in full view`}
                 >
                   <img
@@ -828,11 +828,11 @@ export default function AccountModal({
 
           {/* Post History */}
           <div>
-            <h4 className="mb-3 text-xs font-bold uppercase tracking-wider text-[#94A3B8]">
+            <h4 className="mb-3 text-xs font-bold uppercase tracking-wider text-[#A89B8E]">
               Post History ({accountPosts.length})
             </h4>
             {accountPosts.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-[#2A2E3F] p-4 text-center text-xs text-[#94A3B8]">
+              <p className="rounded-xl border border-dashed border-[#3D322B] p-4 text-center text-xs text-[#A89B8E]">
                 No posts published on the feed yet.
               </p>
             ) : (
@@ -840,16 +840,16 @@ export default function AccountModal({
                 {accountPosts.map((p) => (
                   <div
                     key={p.id}
-                    className="rounded-xl border border-[#232634] bg-[#0D0F15] p-3.5"
+                    className="rounded-xl border border-[#2E2621] bg-[#100D0B] p-3.5"
                   >
-                    <p className="text-xs text-[#94A3B8] tabular-nums">
+                    <p className="text-xs text-[#A89B8E] tabular-nums">
                       Day {p.dayNumber} · {p.timestamp} · {formatCompactNumber(p.likes)} likes ·{' '}
                       {p.comments.length} replies
                     </p>
                     {p.leakHeadline && (
                       <p className="mt-1 text-xs font-bold text-amber-300">{p.leakHeadline}</p>
                     )}
-                    <p className="mt-1 text-sm text-[#E2E8F0]">{p.content}</p>
+                    <p className="mt-1 text-sm text-[#EDE5DA]">{p.content}</p>
                   </div>
                 ))}
               </div>
@@ -881,10 +881,10 @@ export default function AccountModal({
               />
               <div>
                 <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-bold text-[#F8FAFC]">{character.name}</h3>
-                  <span className="text-xs text-[#94A3B8]">{character.handle}</span>
+                  <h3 className="text-sm font-bold text-[#FAF6F0]">{character.name}</h3>
+                  <span className="text-xs text-[#A89B8E]">{character.handle}</span>
                 </div>
-                <p className="text-xs font-medium text-indigo-400">
+                <p className="text-xs font-medium text-amber-400">
                   Gallery Frame {lightboxIndex + 1} of {activeGalleryPhotos.length}
                 </p>
               </div>
@@ -892,7 +892,7 @@ export default function AccountModal({
 
             <div className="flex items-center gap-2">
               <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/20 transition-colors">
-                <Upload className="h-3.5 w-3.5 text-indigo-300" />
+                <Upload className="h-3.5 w-3.5 text-amber-300" />
                 <span className="hidden sm:inline">Replace from Device</span>
                 <span className="sm:hidden">Replace</span>
                 <input
@@ -969,7 +969,7 @@ export default function AccountModal({
                   aria-label={`Jump to frame ${idx + 1}`}
                   className={`h-11 w-11 overflow-hidden rounded-lg border-2 transition-all ${
                     idx === lightboxIndex
-                      ? 'border-indigo-400 scale-110 ring-2 ring-indigo-400/50 shadow-lg'
+                      ? 'border-amber-400 scale-110 ring-2 ring-amber-400/50 shadow-lg'
                       : 'border-white/20 opacity-60 hover:opacity-100'
                   }`}
                 >
@@ -982,7 +982,7 @@ export default function AccountModal({
                 </button>
               ))}
             </div>
-            <p className="text-[11px] text-[#94A3B8]">
+            <p className="text-[11px] text-[#A89B8E]">
               Use ← and → keys or click thumbnails to browse · Press Esc to close
             </p>
           </div>

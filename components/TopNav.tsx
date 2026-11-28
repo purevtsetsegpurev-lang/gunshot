@@ -76,13 +76,13 @@ export default function TopNav({
 
   return (
     <>
-      <header className="sticky top-0 z-30 border-b border-[#232634] bg-[#09090B]/95 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-[#2E2621] bg-[#0C0A09]/95 backdrop-blur-md">
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-1 sm:gap-3 px-2 sm:px-6">
           {/* Zone 1: Brand Wordmark */}
           <button
             type="button"
             onClick={() => onSelectTab('feed')}
-            className="text-left text-[12px] sm:text-lg font-bold tracking-tight text-[#F8FAFC] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400"
+            className="text-left text-[12px] sm:text-lg font-bold tracking-tight text-[#FAF6F0] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
           >
             STATUS: PULSE
           </button>
@@ -98,8 +98,8 @@ export default function TopNav({
                   onClick={() => onSelectTab(item.id)}
                   className={`relative py-2 text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
                     isActive
-                      ? 'text-[#F8FAFC] underline decoration-indigo-400 decoration-2 underline-offset-8'
-                      : 'text-[#94A3B8] hover:text-[#F8FAFC]'
+                      ? 'text-[#FAF6F0] underline decoration-amber-400 decoration-2 underline-offset-8'
+                      : 'text-[#A89B8E] hover:text-[#FAF6F0]'
                   }`}
                 >
                   {item.label}
@@ -107,8 +107,8 @@ export default function TopNav({
                     <span
                       className={`ml-1.5 text-xs font-bold tabular-nums ${
                         item.id === 'alerts' || item.id === 'dms'
-                          ? 'text-indigo-400'
-                          : 'text-[#94A3B8]'
+                          ? 'text-amber-400'
+                          : 'text-[#A89B8E]'
                       }`}
                     >
                       ({item.badge})
@@ -126,13 +126,13 @@ export default function TopNav({
               onClick={onOpenSettings}
               aria-label="API Key Settings"
               title="API Key Settings"
-              className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl bg-[#141721] text-[#94A3B8] transition-colors hover:bg-[#1E2235] hover:text-[#F8FAFC] shrink-0"
+              className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl bg-[#161210] text-[#A89B8E] transition-colors hover:bg-[#29211B] hover:text-[#FAF6F0] shrink-0"
             >
               <Key className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             </button>
 
             {googleUser ? (
-              <div className="flex items-center gap-0.5 sm:gap-1 rounded-xl border border-[#232634] bg-[#12141C] p-0.5 sm:p-1 whitespace-nowrap shrink-0">
+              <div className="flex items-center gap-0.5 sm:gap-1 rounded-xl border border-[#2E2621] bg-[#161210] p-0.5 sm:p-1 whitespace-nowrap shrink-0">
                 <div
                   title={`${googleUser.name} (${googleUser.email})`}
                   className="flex items-center gap-1 sm:gap-1.5 px-1 sm:px-1.5"
@@ -157,8 +157,8 @@ export default function TopNav({
                     <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-300">
                       {driveSyncStatus === 'syncing' ? (
                         <>
-                          <RefreshCw className="h-3 w-3 animate-spin text-indigo-400" />
-                          <span className="hidden md:inline text-indigo-300">Syncing...</span>
+                          <RefreshCw className="h-3 w-3 animate-spin text-amber-400" />
+                          <span className="hidden md:inline text-amber-300">Syncing...</span>
                         </>
                       ) : driveSyncStatus === 'error' ? (
                         <>
@@ -182,7 +182,7 @@ export default function TopNav({
                     disabled={driveSyncStatus === 'syncing'}
                     aria-label="Sync Now"
                     title="Sync Now"
-                    className="hidden sm:inline-flex h-7 items-center gap-1 rounded-lg bg-[#1A1E2D] px-2 text-[11px] font-semibold text-[#CBD5E1] transition-colors hover:bg-[#242A3E] hover:text-white disabled:opacity-50"
+                    className="hidden sm:inline-flex h-7 items-center gap-1 rounded-lg bg-[#201A16] px-2 text-[11px] font-semibold text-[#D6C9BA] transition-colors hover:bg-[#3D322B] hover:text-white disabled:opacity-50"
                   >
                     <RefreshCw
                       className={`h-3 w-3 ${driveSyncStatus === 'syncing' ? 'animate-spin' : ''}`}
@@ -197,7 +197,7 @@ export default function TopNav({
                     onClick={onSignOutGoogle}
                     aria-label="Sign Out"
                     title="Sign Out of Google Drive"
-                    className="hidden sm:inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold text-[#94A3B8] transition-colors hover:bg-[#1E2235] hover:text-rose-300"
+                    className="hidden sm:inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold text-[#A89B8E] transition-colors hover:bg-[#29211B] hover:text-rose-300"
                   >
                     <LogOut className="h-3 w-3" />
                     <span className="hidden xl:inline">Sign Out</span>
@@ -212,9 +212,9 @@ export default function TopNav({
                   onClick={onReconnectDrive}
                   aria-label="Sign in with Google Cloud Sync"
                   title="Sign in with Google (Cloud Sync)"
-                  className="inline-flex h-8 sm:h-9 items-center gap-1.5 rounded-xl border border-[#232634] bg-[#12141C] px-2 sm:px-2.5 text-[11px] font-semibold text-[#CBD5E1] transition-colors hover:border-indigo-400/60 hover:text-white whitespace-nowrap shrink-0"
+                  className="inline-flex h-8 sm:h-9 items-center gap-1.5 rounded-xl border border-[#2E2621] bg-[#161210] px-2 sm:px-2.5 text-[11px] font-semibold text-[#D6C9BA] transition-colors hover:border-amber-400/60 hover:text-white whitespace-nowrap shrink-0"
                 >
-                  <Cloud className="h-3.5 w-3.5 text-indigo-400" />
+                  <Cloud className="h-3.5 w-3.5 text-amber-400" />
                   <span className="hidden md:inline">Cloud Sync</span>
                 </button>
               )
@@ -226,9 +226,9 @@ export default function TopNav({
                 onClick={onOpenProfiles}
                 aria-label={`Switch save profile (${profilesCount})`}
                 title="Switch or manage saved profiles"
-                className="inline-flex h-8 sm:h-9 items-center gap-1 sm:gap-1.5 rounded-xl border border-[#232634] bg-[#141721] px-1.5 sm:px-2.5 text-[11px] font-semibold text-[#CBD5E1] transition-colors hover:border-indigo-400/60 hover:text-white whitespace-nowrap shrink-0"
+                className="inline-flex h-8 sm:h-9 items-center gap-1 sm:gap-1.5 rounded-xl border border-[#2E2621] bg-[#161210] px-1.5 sm:px-2.5 text-[11px] font-semibold text-[#D6C9BA] transition-colors hover:border-amber-400/60 hover:text-white whitespace-nowrap shrink-0"
               >
-                <ArrowRightLeft className="h-3.5 w-3.5 text-indigo-400" />
+                <ArrowRightLeft className="h-3.5 w-3.5 text-amber-400" />
                 <span className="md:hidden text-[10px] font-bold tabular-nums">{profilesCount}</span>
                 <span className="hidden md:inline tabular-nums">Profiles ({profilesCount})</span>
               </button>
@@ -239,14 +239,14 @@ export default function TopNav({
               onClick={onOpenPlayerProfile}
               aria-label={`Open ${player.name} account profile`}
               title="Your Account Page"
-              className="flex min-h-[34px] sm:min-h-[38px] items-center gap-2 rounded-xl px-0.5 sm:px-2 py-0.5 sm:py-1 text-left transition-colors hover:bg-[#181B26] whitespace-nowrap shrink-0"
+              className="flex min-h-[34px] sm:min-h-[38px] items-center gap-2 rounded-xl px-0.5 sm:px-2 py-0.5 sm:py-1 text-left transition-colors hover:bg-[#201A16] whitespace-nowrap shrink-0"
             >
               <AvatarImage
                 src={player.avatar}
                 name={player.name}
-                sizeClass="h-7 w-7 sm:h-8 sm:w-8 ring-1 ring-[#2E3348]"
+                sizeClass="h-7 w-7 sm:h-8 sm:w-8 ring-1 ring-[#3D322B]"
               />
-              <span className="hidden sm:inline text-sm font-semibold text-[#F8FAFC] max-w-[110px] truncate">
+              <span className="hidden sm:inline text-sm font-semibold text-[#FAF6F0] max-w-[110px] truncate">
                 {player.name}
               </span>
             </button>
@@ -271,66 +271,66 @@ export default function TopNav({
       {/* Mobile & Tablet Thumb-Zone Bottom Tab Bar */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed bottom-0 left-0 right-0 z-40 grid min-h-[3.5rem] grid-cols-6 items-center border-t border-[#232634] bg-[#09090B]/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)] lg:hidden"
+        className="fixed bottom-0 left-0 right-0 z-40 grid min-h-[3.5rem] grid-cols-6 items-center border-t border-[#2E2621] bg-[#0C0A09]/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
         <button
           type="button"
           onClick={() => onSelectTab('feed')}
           className={`flex min-h-[54px] flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-semibold ${
-            activeTab === 'feed' ? 'text-[#F8FAFC]' : 'text-[#94A3B8]'
+            activeTab === 'feed' ? 'text-[#FAF6F0]' : 'text-[#A89B8E]'
           }`}
         >
-          <Flame className={`h-4 w-4 ${activeTab === 'feed' ? 'text-indigo-400' : ''}`} />
+          <Flame className={`h-4 w-4 ${activeTab === 'feed' ? 'text-amber-400' : ''}`} />
           <span>Feed</span>
         </button>
         <button
           type="button"
           onClick={() => onSelectTab('dms')}
           className={`relative flex h-full flex-col items-center justify-center gap-0.5 text-[10px] font-semibold ${
-            activeTab === 'dms' ? 'text-[#F8FAFC]' : 'text-[#94A3B8]'
+            activeTab === 'dms' ? 'text-[#FAF6F0]' : 'text-[#A89B8E]'
           }`}
         >
-          <MessageCircle className={`h-4 w-4 ${activeTab === 'dms' ? 'text-indigo-400' : ''}`} />
+          <MessageCircle className={`h-4 w-4 ${activeTab === 'dms' ? 'text-amber-400' : ''}`} />
           <span>DMs{unreadDmCount > 0 ? ` (${unreadDmCount})` : ''}</span>
         </button>
         <button
           type="button"
           onClick={() => onSelectTab('activities')}
           className={`flex h-full flex-col items-center justify-center gap-0.5 text-[10px] font-semibold ${
-            activeTab === 'activities' ? 'text-[#F8FAFC]' : 'text-[#94A3B8]'
+            activeTab === 'activities' ? 'text-[#FAF6F0]' : 'text-[#A89B8E]'
           }`}
         >
-          <Clapperboard className={`h-4 w-4 ${activeTab === 'activities' ? 'text-indigo-400' : ''}`} />
+          <Clapperboard className={`h-4 w-4 ${activeTab === 'activities' ? 'text-amber-400' : ''}`} />
           <span>Acts</span>
         </button>
         <button
           type="button"
           onClick={() => onSelectTab('alerts')}
           className={`relative flex h-full flex-col items-center justify-center gap-0.5 text-[10px] font-semibold ${
-            activeTab === 'alerts' ? 'text-[#F8FAFC]' : 'text-[#94A3B8]'
+            activeTab === 'alerts' ? 'text-[#FAF6F0]' : 'text-[#A89B8E]'
           }`}
         >
-          <Bell className={`h-4 w-4 ${activeTab === 'alerts' ? 'text-indigo-400' : ''}`} />
+          <Bell className={`h-4 w-4 ${activeTab === 'alerts' ? 'text-amber-400' : ''}`} />
           <span>Alerts{unreadAlertsCount > 0 ? ` (${unreadAlertsCount})` : ''}</span>
         </button>
         <button
           type="button"
           onClick={() => onSelectTab('story')}
           className={`flex h-full flex-col items-center justify-center gap-0.5 text-[10px] font-semibold ${
-            activeTab === 'story' ? 'text-[#F8FAFC]' : 'text-[#94A3B8]'
+            activeTab === 'story' ? 'text-[#FAF6F0]' : 'text-[#A89B8E]'
           }`}
         >
-          <BookOpen className={`h-4 w-4 ${activeTab === 'story' ? 'text-indigo-400' : ''}`} />
+          <BookOpen className={`h-4 w-4 ${activeTab === 'story' ? 'text-amber-400' : ''}`} />
           <span>Story</span>
         </button>
         <button
           type="button"
           onClick={() => onSelectTab('cast')}
           className={`flex h-full flex-col items-center justify-center gap-0.5 text-[10px] font-semibold ${
-            activeTab === 'cast' ? 'text-[#F8FAFC]' : 'text-[#94A3B8]'
+            activeTab === 'cast' ? 'text-[#FAF6F0]' : 'text-[#A89B8E]'
           }`}
         >
-          <Users className={`h-4 w-4 ${activeTab === 'cast' ? 'text-indigo-400' : ''}`} />
+          <Users className={`h-4 w-4 ${activeTab === 'cast' ? 'text-amber-400' : ''}`} />
           <span>Cast</span>
         </button>
       </nav>

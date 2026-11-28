@@ -86,7 +86,7 @@ export default function CharacterCreatorModal({
         .map((p: string) => p[0])
         .join('')
         .slice(0, 2);
-      setAvatar(makePortraitSvg(initials || 'NC', '#1E293B', '#0F172A', '#F59E0B'));
+      setAvatar(makePortraitSvg(initials || 'NC', '#261F1A', '#100D0B', '#F59E0B'));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'AI generation failed.');
     } finally {
@@ -172,14 +172,14 @@ export default function CharacterCreatorModal({
       aria-label="Create New Character"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
     >
-      <div className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-[#232634] bg-[#12141C] shadow-2xl">
-        <div className="flex items-center justify-between border-b border-[#232634] px-6 py-4">
-          <h2 className="text-base font-bold text-[#F8FAFC]">New Character</h2>
+      <div className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-[#2E2621] bg-[#161210] shadow-2xl">
+        <div className="flex items-center justify-between border-b border-[#2E2621] px-6 py-4">
+          <h2 className="text-base font-bold text-[#FAF6F0]">New Character</h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close character creator"
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-[#94A3B8] hover:bg-[#181B26] hover:text-white"
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-[#A89B8E] hover:bg-[#201A16] hover:text-white"
           >
             <X className="h-5 w-5" />
           </button>
@@ -187,8 +187,8 @@ export default function CharacterCreatorModal({
 
         <form onSubmit={handleSubmit} className="flex-1 space-y-4 overflow-y-auto p-6">
           {/* AI Generator Box */}
-          <div className="rounded-xl border border-[#232634] bg-[#0D0F15] p-3.5 space-y-2">
-            <label htmlFor="ai-char-concept" className="block text-xs font-bold text-[#F8FAFC]">
+          <div className="rounded-xl border border-[#2E2621] bg-[#100D0B] p-3.5 space-y-2">
+            <label htmlFor="ai-char-concept" className="block text-xs font-bold text-[#FAF6F0]">
               Generate with AI (Optional)
             </label>
             <div className="flex flex-col gap-2 sm:flex-row">
@@ -198,7 +198,7 @@ export default function CharacterCreatorModal({
                 value={aiConcept}
                 onChange={(e) => setAiConcept(e.target.value)}
                 placeholder="e.g. Slytherin transfer who secretly works for the Order"
-                className="flex-1 rounded-lg border border-[#2A2E3F] bg-[#12141C] px-3 py-2 text-xs text-[#F8FAFC] placeholder:text-[#64748B]"
+                className="flex-1 rounded-lg border border-[#3D322B] bg-[#161210] px-3 py-2 text-xs text-[#FAF6F0] placeholder:text-[#786B5E]"
               />
               <button
                 type="button"
@@ -214,8 +214,8 @@ export default function CharacterCreatorModal({
 
           {/* Portrait Picker */}
           <div className="flex flex-wrap items-center gap-3">
-            <AvatarImage src={avatar} name={name || 'New'} sizeClass="h-14 w-14 ring-1 ring-[#2A2E3F]" />
-            <label className="cursor-pointer rounded-lg border border-[#2A2E3F] bg-[#181B26] px-3 py-2 text-xs font-semibold text-[#F8FAFC] hover:border-[#3D435C]">
+            <AvatarImage src={avatar} name={name || 'New'} sizeClass="h-14 w-14 ring-1 ring-[#3D322B]" />
+            <label className="cursor-pointer rounded-lg border border-[#3D322B] bg-[#201A16] px-3 py-2 text-xs font-semibold text-[#FAF6F0] hover:border-[#524339]">
               Upload Photo
               <input type="file" accept="image/*" onChange={handleUploadPhoto} className="sr-only" />
             </label>
@@ -225,7 +225,7 @@ export default function CharacterCreatorModal({
                 value={customAvatarUrl}
                 onChange={(e) => setCustomAvatarUrl(e.target.value)}
                 placeholder="Custom portrait URL..."
-                className="min-w-0 flex-1 rounded-lg border border-[#2A2E3F] bg-[#0D0F15] px-3 py-2 text-xs text-[#F8FAFC] placeholder:text-[#64748B]"
+                className="min-w-0 flex-1 rounded-lg border border-[#3D322B] bg-[#100D0B] px-3 py-2 text-xs text-[#FAF6F0] placeholder:text-[#786B5E]"
               />
               <button
                 type="button"
@@ -237,7 +237,7 @@ export default function CharacterCreatorModal({
                     setError('Enter a valid image URL.');
                   }
                 }}
-                className="rounded-lg border border-[#2A2E3F] bg-[#181B26] px-3 py-2 text-xs font-semibold text-[#F8FAFC]"
+                className="rounded-lg border border-[#3D322B] bg-[#201A16] px-3 py-2 text-xs font-semibold text-[#FAF6F0]"
               >
                 Use
               </button>
@@ -246,51 +246,51 @@ export default function CharacterCreatorModal({
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-semibold text-[#CBD5E1]">Name</label>
+              <label className="mb-1 block text-xs font-semibold text-[#D6C9BA]">Name</label>
               <input
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Character name"
-                className="w-full rounded-lg border border-[#2A2E3F] bg-[#0D0F15] px-3 py-2 text-sm text-[#F8FAFC]"
+                className="w-full rounded-lg border border-[#3D322B] bg-[#100D0B] px-3 py-2 text-sm text-[#FAF6F0]"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-[#CBD5E1]">Handle</label>
+              <label className="mb-1 block text-xs font-semibold text-[#D6C9BA]">Handle</label>
               <input
                 type="text"
                 value={handle}
                 onChange={(e) => setHandle(e.target.value)}
                 placeholder="@handle"
-                className="w-full rounded-lg border border-[#2A2E3F] bg-[#0D0F15] px-3 py-2 text-sm text-[#F8FAFC]"
+                className="w-full rounded-lg border border-[#3D322B] bg-[#100D0B] px-3 py-2 text-sm text-[#FAF6F0]"
               />
             </div>
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-semibold text-[#CBD5E1]">Role / Title</label>
+            <label className="mb-1 block text-xs font-semibold text-[#D6C9BA]">Role / Title</label>
             <input
               type="text"
               value={role}
               onChange={(e) => setRole(e.target.value)}
               placeholder="e.g. Rival Seeker, Investigative Journalist"
-              className="w-full rounded-lg border border-[#2A2E3F] bg-[#0D0F15] px-3 py-2 text-sm text-[#F8FAFC]"
+              className="w-full rounded-lg border border-[#3D322B] bg-[#100D0B] px-3 py-2 text-sm text-[#FAF6F0]"
             />
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-semibold text-[#CBD5E1]">Bio</label>
+            <label className="mb-1 block text-xs font-semibold text-[#D6C9BA]">Bio</label>
             <textarea
               rows={2}
               value={bio}
               onChange={(e) => setBio(e.target.value)}
               placeholder="Short social media bio..."
-              className="w-full rounded-lg border border-[#2A2E3F] bg-[#0D0F15] px-3 py-2 text-sm text-[#F8FAFC]"
+              className="w-full rounded-lg border border-[#3D322B] bg-[#100D0B] px-3 py-2 text-sm text-[#FAF6F0]"
             />
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-semibold text-[#CBD5E1]">
+            <label className="mb-1 block text-xs font-semibold text-[#D6C9BA]">
               Personality (Shapes AI posts, comments & DMs)
             </label>
             <textarea
@@ -298,19 +298,19 @@ export default function CharacterCreatorModal({
               value={personality}
               onChange={(e) => setPersonality(e.target.value)}
               placeholder="Describe their voice, flaws, secrets, and attitude..."
-              className="w-full rounded-lg border border-[#2A2E3F] bg-[#0D0F15] px-3 py-2 text-sm text-[#F8FAFC]"
+              className="w-full rounded-lg border border-[#3D322B] bg-[#100D0B] px-3 py-2 text-sm text-[#FAF6F0]"
             />
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-semibold text-[#CBD5E1]">
+              <label className="mb-1 block text-xs font-semibold text-[#D6C9BA]">
                 Special Dynamic
               </label>
               <select
                 value={specialDynamic}
                 onChange={(e) => setSpecialDynamic(e.target.value)}
-                className="w-full rounded-lg border border-[#2A2E3F] bg-[#0D0F15] px-3 py-2 text-sm text-[#F8FAFC]"
+                className="w-full rounded-lg border border-[#3D322B] bg-[#100D0B] px-3 py-2 text-sm text-[#FAF6F0]"
               >
                 {SPECIAL_DYNAMICS.map((d) => (
                   <option key={d} value={d}>
@@ -320,7 +320,7 @@ export default function CharacterCreatorModal({
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-[#CBD5E1] tabular-nums">
+              <label className="mb-1 block text-xs font-semibold text-[#D6C9BA] tabular-nums">
                 Relationship ({tierInfo.emoji} {tierInfo.tierLabel} · {relationshipScore})
               </label>
               <input
@@ -329,14 +329,14 @@ export default function CharacterCreatorModal({
                 max={100}
                 value={relationshipScore}
                 onChange={(e) => setRelationshipScore(Number(e.target.value))}
-                className="mt-2 w-full accent-indigo-500"
+                className="mt-2 w-full accent-amber-500"
               />
             </div>
           </div>
 
           {!isNewsAccount && (
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-[#CBD5E1]">
+              <label className="mb-1.5 block text-xs font-semibold text-[#D6C9BA]">
                 DM Intensity
               </label>
               <div className="grid grid-cols-3 gap-2">
@@ -347,8 +347,8 @@ export default function CharacterCreatorModal({
                     onClick={() => setDmFrequency(opt.value)}
                     className={`rounded-xl border p-2 text-left transition-colors ${
                       dmFrequency === opt.value
-                        ? 'border-indigo-400 bg-indigo-500/15 text-[#F8FAFC]'
-                        : 'border-[#232634] bg-[#0D0F15] text-[#94A3B8] hover:border-[#3D435C]'
+                        ? 'border-amber-400 bg-amber-500/15 text-[#FAF6F0]'
+                        : 'border-[#2E2621] bg-[#100D0B] text-[#A89B8E] hover:border-[#524339]'
                     }`}
                   >
                     <p className="text-xs font-bold">{opt.label}</p>
@@ -358,30 +358,30 @@ export default function CharacterCreatorModal({
             </div>
           )}
 
-          <label className="flex items-center gap-2 text-xs font-semibold text-[#CBD5E1]">
+          <label className="flex items-center gap-2 text-xs font-semibold text-[#D6C9BA]">
             <input
               type="checkbox"
               checked={isNewsAccount}
               onChange={(e) => setIsNewsAccount(e.target.checked)}
-              className="h-4 w-4 rounded accent-indigo-500"
+              className="h-4 w-4 rounded accent-amber-500"
             />
             <span>Make this an Anonymous News / Leak Account</span>
           </label>
 
           {/* Bio Gallery Photos (5 Frames) */}
-          <div className="space-y-2.5 rounded-xl border border-[#232634] bg-[#0D0F15] p-3.5">
+          <div className="space-y-2.5 rounded-xl border border-[#2E2621] bg-[#100D0B] p-3.5">
             <div>
-              <label className="block text-xs font-bold text-[#F8FAFC]">
+              <label className="block text-xs font-bold text-[#FAF6F0]">
                 Bio Gallery Photos (5 Frames)
               </label>
-              <p className="text-[11px] text-[#94A3B8]">
+              <p className="text-[11px] text-[#A89B8E]">
                 Upload photos from your device for this character&apos;s bio gallery.
               </p>
             </div>
             <div className="grid grid-cols-5 gap-2 pt-1">
               {[0, 1, 2, 3, 4].map((slotIdx) => (
                 <div key={slotIdx} className="space-y-1.5 text-center">
-                  <div className="relative aspect-square overflow-hidden rounded-xl border border-[#2A2E3F] bg-[#12141C]">
+                  <div className="relative aspect-square overflow-hidden rounded-xl border border-[#3D322B] bg-[#161210]">
                     <img
                       src={galleryPhotos[slotIdx] || DEFAULT_GALLERY_PHOTOS[slotIdx]}
                       alt={`Frame ${slotIdx + 1}`}
@@ -392,8 +392,8 @@ export default function CharacterCreatorModal({
                       #{slotIdx + 1}
                     </span>
                   </div>
-                  <label className="flex cursor-pointer items-center justify-center gap-1 rounded border border-[#2A2E3F] bg-[#181B26] px-1 py-1 text-[10px] font-semibold text-[#CBD5E1] hover:border-indigo-400 hover:text-white transition-colors">
-                    <Upload className="h-2.5 w-2.5 text-indigo-400" />
+                  <label className="flex cursor-pointer items-center justify-center gap-1 rounded border border-[#3D322B] bg-[#201A16] px-1 py-1 text-[10px] font-semibold text-[#D6C9BA] hover:border-amber-400 hover:text-white transition-colors">
+                    <Upload className="h-2.5 w-2.5 text-amber-400" />
                     <span>Upload</span>
                     <input
                       type="file"
@@ -413,7 +413,7 @@ export default function CharacterCreatorModal({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl border border-[#2A2E3F] px-4 py-2 text-xs font-semibold text-[#CBD5E1]"
+              className="rounded-xl border border-[#3D322B] px-4 py-2 text-xs font-semibold text-[#D6C9BA]"
             >
               Cancel
             </button>

@@ -345,3 +345,75 @@ test('parseStoredGoogleUser restores valid non-secret profile metadata and rejec
   });
 });
 
+test('GoogleDriveSync.loadLatestSave merges profiles across duplicate Drive save files and preserves newest', async () => {
+  const { createProfileRecord } = await import('./google-drive-sync');
+  const gsPc = makeMinimalGameState('2026-11-28T09:00:00.000Z');
+  gsPc.player.name = 'PC Hero';
+  const gsPhone = makeMinimalGameState('2026-11-28T10:00:00.000Z');
+  gsPhone.player.name = 'Phone Hero';
+
+  const pcProfile = createProfileRecord(gsPc, 'PC Profile', 'prof-pc');
+  const phoneProfile = createProfileRecord(gsPhone, 'Phone Profile', 'prof-phone');
+
+  const mockFetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('spaces=appDataFolder')) {
+      return new Response(
+        JSON.stringify({
+          files: [
+            {
+              id: 'file-older',
+              name: DRIVE_SAVE_FILENAME,
+              modifiedTime: '2026-11-28T09:00:00.000Z',
+            },
+            {
+              id: 'file-newer',
+              name: DRIVE_SAVE_FILENAME,
+              modifiedTime: '2026-11-28T10:00:00.000Z',
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    }
+    if (url.includes('/files/file-newer?alt=media')) {
+      return new Response(
+        JSON.stringify({
+          version: 2,
+          updatedAt: '2026-11-28T10:00:00.000Z',
+          activeProfileId: 'prof-phone',
+          profiles: [phoneProfile],
+          deletedProfileIds: [],
+          gameState: gsPhone,
+          customUniverses: [],
+        }),
+        { status: 200 },
+      );
+    }
+    if (url.includes('/files/file-older?alt=media')) {
+      return new Response(
+        JSON.stringify({
+          version: 2,
+          updatedAt: '2026-11-28T09:00:00.000Z',
+          activeProfileId: 'prof-pc',
+          profiles: [pcProfile],
+          deletedProfileIds: [],
+          gameState: gsPc,
+          customUniverses: [],
+        }),
+        { status: 200 },
+      );
+    }
+    return new Response('Not found', { status: 404 });
+  }) as typeof fetch;
+
+  const sync = new GoogleDriveSync(mockFetch);
+  const loaded = await sync.loadLatestSave('token-xyz');
+  assert.equal(loaded?.file.id, 'file-newer');
+  assert.equal(loaded?.hadDuplicateFiles, true);
+  assert.equal(loaded?.payload.profiles?.length, 2);
+  assert.ok(loaded?.payload.profiles?.some((p) => p.id === 'prof-pc'));
+  assert.ok(loaded?.payload.profiles?.some((p) => p.id === 'prof-phone'));
+  assert.equal(loaded?.payload.activeProfileId, 'prof-phone');
+});
+

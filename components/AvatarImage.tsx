@@ -29,7 +29,7 @@ export default function AvatarImage({
   if (!validSrc) {
     return (
       <span
-        className={`${sizeClass} inline-flex shrink-0 items-center justify-center rounded-full bg-[#1D2130] text-xs font-bold tracking-tight text-[#F8FAFC] select-none ${className}`}
+        className={`${sizeClass} inline-flex shrink-0 items-center justify-center rounded-full bg-[#261F1A] text-xs font-bold tracking-tight text-[#FAF6F0] select-none ${className}`}
         aria-label={name}
       >
         {initials || '?'}
@@ -43,7 +43,7 @@ export default function AvatarImage({
       alt={name}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
-      className={`${sizeClass} shrink-0 rounded-full object-cover bg-[#181B26] ${className}`}
+      className={`${sizeClass} shrink-0 rounded-full object-cover bg-[#201A16] ${className}`}
     />
   );
 }

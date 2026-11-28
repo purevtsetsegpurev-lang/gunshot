@@ -153,6 +153,10 @@ export default function StatusPulseApp() {
   const tokenExpiresAtRef = useRef<number>(0);
   const tokenClientRef = useRef<GoogleTokenClient | null>(null);
   const driveFileIdRef = useRef<string | null>(null);
+  const lastCloudModifiedTimeRef = useRef<string | null>(null);
+  const hasDirtyLocalChangesRef = useRef<boolean>(false);
+  const isApplyingCloudRunRef = useRef<boolean>(false);
+  const syncInFlightRef = useRef<Promise<boolean> | null>(null);
   const pendingImmediateSyncRef = useRef<boolean>(false);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastCloudCheckAtRef = useRef<number>(0);
@@ -303,7 +307,6 @@ export default function StatusPulseApp() {
         const initialProfile = createProfileRecord(
           initialRun,
           initialRun.player.name,
-          'default-profile',
         );
         const autostartStore: ProfileStoreState = {
           activeProfileId: initialProfile.id,
@@ -357,9 +360,11 @@ export default function StatusPulseApp() {
   // Automatically save every gameState update to localStorage & active profile slot immediately
   useEffect(() => {
     if (!hydrated || !gameState) return;
+    const fromCloud = isApplyingCloudRunRef.current;
+    isApplyingCloudRunRef.current = false;
     try {
-      const nowIso = new Date().toISOString();
-      const updated = { ...gameState, updatedAt: nowIso };
+      const nowIso = fromCloud && gameState.updatedAt ? gameState.updatedAt : new Date().toISOString();
+      const updated = fromCloud ? gameState : { ...gameState, updatedAt: nowIso };
       localStorage.setItem(STORAGE_KEY_RUN, JSON.stringify(updated));
 
       const currentStore = profileStoreRef.current;
@@ -368,17 +373,20 @@ export default function StatusPulseApp() {
       const nextProfile: SaveProfile = {
         id: targetId,
         name: existing?.name || updated.player.name || 'Player Profile',
-        updatedAt: nowIso,
+        updatedAt: fromCloud && existing?.updatedAt ? existing.updatedAt : nowIso,
         gameState: updated,
       };
       const nextStore: ProfileStoreState = {
         ...currentStore,
         activeProfileId: targetId,
         profiles: upsertProfileInList(currentStore.profiles, nextProfile),
-        updatedAt: nowIso,
+        updatedAt: fromCloud && currentStore.updatedAt ? currentStore.updatedAt : nowIso,
       };
       profileStoreRef.current = nextStore;
       localStorage.setItem(STORAGE_KEY_PROFILES, JSON.stringify(nextStore));
+      if (!fromCloud) {
+        hasDirtyLocalChangesRef.current = true;
+      }
     } catch {
       // Ignore quota errors
     }
@@ -441,11 +449,15 @@ export default function StatusPulseApp() {
       nextStore: ProfileStoreState,
       mergedCustom: UniverseConfig[],
       fileId: string,
-      options?: { openRun?: boolean; updateActiveRun?: boolean },
+      options?: { openRun?: boolean; updateActiveRun?: boolean; modifiedTime?: string | null },
     ) => {
       driveFileIdRef.current = fileId;
+      if (options?.modifiedTime) {
+        lastCloudModifiedTimeRef.current = options.modifiedTime;
+      }
       isApplyingCloudRef.current = true;
 
+      customUniversesRef.current = mergedCustom;
       setCustomUniverses(mergedCustom);
       try {
         localStorage.setItem(STORAGE_KEY_UNIVERSES, JSON.stringify(mergedCustom));
@@ -470,6 +482,7 @@ export default function StatusPulseApp() {
         null;
 
       if (activeProfile) {
+        savedRunRef.current = activeProfile.gameState;
         setSavedRun(activeProfile.gameState);
         try {
           localStorage.setItem(STORAGE_KEY_RUN, JSON.stringify(activeProfile.gameState));
@@ -477,9 +490,12 @@ export default function StatusPulseApp() {
           // Ignore quota errors
         }
         if (options?.openRun || (options?.updateActiveRun && gameStateRef.current)) {
+          isApplyingCloudRunRef.current = true;
+          gameStateRef.current = activeProfile.gameState;
           setGameState(activeProfile.gameState);
         }
       } else {
+        savedRunRef.current = null;
         setSavedRun(null);
         try {
           localStorage.removeItem(STORAGE_KEY_RUN);
@@ -487,6 +503,8 @@ export default function StatusPulseApp() {
           // Ignore storage errors
         }
         if (gameStateRef.current) {
+          isApplyingCloudRunRef.current = true;
+          gameStateRef.current = null;
           setGameState(null);
         }
       }
@@ -500,105 +518,212 @@ export default function StatusPulseApp() {
     [],
   );
 
-  const pushStateToDrive = useCallback(
-    async (token: string, reconnectFn: () => void): Promise<boolean> => {
-      const store = buildSyncedProfileStore();
+  const runSerializedSync = useCallback(async (task: () => Promise<boolean>): Promise<boolean> => {
+    const prev = syncInFlightRef.current;
+    if (prev) {
+      await prev.catch(() => false);
+    }
+    const next = task().finally(() => {
+      if (syncInFlightRef.current === next) {
+        syncInFlightRef.current = null;
+      }
+    });
+    syncInFlightRef.current = next;
+    return next;
+  }, []);
+
+  const pushMergedPayloadToDrive = useCallback(
+    async (
+      token: string,
+      store: ProfileStoreState,
+      customList: UniverseConfig[],
+    ): Promise<boolean> => {
       const currentRun =
         store.profiles.find((p) => p.id === store.activeProfileId)?.gameState ??
         gameStateRef.current ??
         savedRunRef.current ??
         null;
-      const currentCustom = customUniversesRef.current;
 
       if (
         store.profiles.length === 0 &&
         store.deletedProfileIds.length === 0 &&
-        currentCustom.length === 0
+        customList.length === 0
       ) {
+        hasDirtyLocalChangesRef.current = false;
         setDriveSyncStatus('synced');
         return true;
       }
 
-      setDriveSyncStatus('syncing');
-      try {
-        const nowIso = new Date().toISOString();
-        const payload: CloudSavePayload = {
-          version: 2,
-          updatedAt: store.updatedAt || currentRun?.updatedAt || nowIso,
-          activeProfileId: store.activeProfileId,
-          profiles: store.profiles,
-          deletedProfileIds: store.deletedProfileIds,
-          gameState: currentRun ? { ...currentRun, updatedAt: currentRun.updatedAt || nowIso } : null,
-          customUniverses: currentCustom,
-        };
-        const meta = await googleDriveSync.saveGameState(token, payload, driveFileIdRef.current);
-        driveFileIdRef.current = meta.id;
-        setDriveSyncStatus('synced');
-        return true;
-      } catch (err) {
-        if (err instanceof DriveTokenExpiredError) {
-          handleTokenExpired(reconnectFn);
+      const nowIso = new Date().toISOString();
+      const payload: CloudSavePayload = {
+        version: 2,
+        updatedAt: store.updatedAt || currentRun?.updatedAt || nowIso,
+        activeProfileId: store.activeProfileId,
+        profiles: store.profiles,
+        deletedProfileIds: store.deletedProfileIds,
+        gameState: currentRun ? { ...currentRun, updatedAt: currentRun.updatedAt || nowIso } : null,
+        customUniverses: customList,
+      };
+      const meta = await googleDriveSync.saveGameState(token, payload, driveFileIdRef.current);
+      driveFileIdRef.current = meta.id;
+      lastCloudModifiedTimeRef.current = meta.modifiedTime ?? lastCloudModifiedTimeRef.current;
+      hasDirtyLocalChangesRef.current = false;
+      setDriveSyncStatus('synced');
+      return true;
+    },
+    [],
+  );
+
+  const pushStateToDrive = useCallback(
+    async (token: string, reconnectFn: () => void): Promise<boolean> => {
+      return runSerializedSync(async () => {
+        setDriveSyncStatus('syncing');
+        try {
+          let storeToSave = buildSyncedProfileStore();
+          let customToSave = customUniversesRef.current;
+
+          // Pull & merge remote changes first if Drive was updated by another device (e.g. phone)
+          const remoteFile = await googleDriveSync.findSaveFile(token);
+          if (
+            remoteFile &&
+            (remoteFile.id !== driveFileIdRef.current ||
+              !lastCloudModifiedTimeRef.current ||
+              remoteFile.modifiedTime !== lastCloudModifiedTimeRef.current)
+          ) {
+            const latestCloud = await googleDriveSync.loadLatestSave(token);
+            if (latestCloud) {
+              const { merged, customUniverses: cloudCustom, switchedFromCloud } =
+                mergeCloudAndLocalProfiles(
+                  storeToSave,
+                  latestCloud.payload,
+                  latestCloud.file.modifiedTime,
+                );
+              const mergedCustom = mergeCustomUniverses(customToSave, cloudCustom);
+              applyMergedStore(merged, mergedCustom, latestCloud.file.id, {
+                openRun: false,
+                updateActiveRun: switchedFromCloud,
+                modifiedTime: latestCloud.file.modifiedTime,
+              });
+              storeToSave = merged;
+              customToSave = mergedCustom;
+            }
+          }
+
+          return await pushMergedPayloadToDrive(token, storeToSave, customToSave);
+        } catch (err) {
+          if (err instanceof DriveTokenExpiredError) {
+            handleTokenExpired(reconnectFn);
+            return false;
+          }
+          setDriveSyncStatus('error');
           return false;
         }
-        setDriveSyncStatus('error');
-        return false;
-      }
+      });
     },
-    [buildSyncedProfileStore, handleTokenExpired],
+    [
+      applyMergedStore,
+      buildSyncedProfileStore,
+      handleTokenExpired,
+      pushMergedPayloadToDrive,
+      runSerializedSync,
+    ],
   );
 
   const reconcileWithDrive = useCallback(
     async (
       token: string,
       reconnectFn: () => void,
-      options?: { openRunOnCloudLoad?: boolean; showToast?: boolean },
-    ) => {
-      setDriveSyncStatus('syncing');
-      try {
-        const cloud = await googleDriveSync.loadLatestSave(token);
-        const localStore = buildSyncedProfileStore();
+      options?: {
+        openRunOnCloudLoad?: boolean;
+        showToast?: boolean;
+        alwaysNotifyOnSuccess?: boolean;
+        onlyIfChanged?: boolean;
+      },
+    ): Promise<boolean> => {
+      return runSerializedSync(async () => {
+        if (!options?.onlyIfChanged) {
+          setDriveSyncStatus('syncing');
+        }
+        try {
+          if (options?.onlyIfChanged && !hasDirtyLocalChangesRef.current && lastCloudModifiedTimeRef.current) {
+            const remoteHead = await googleDriveSync.findSaveFile(token);
+            if (
+              remoteHead &&
+              remoteHead.id === driveFileIdRef.current &&
+              remoteHead.modifiedTime === lastCloudModifiedTimeRef.current
+            ) {
+              setDriveSyncStatus('synced');
+              return true;
+            }
+          }
 
-        if (!cloud) {
-          if (localStore.profiles.length > 0 || customUniversesRef.current.length > 0) {
-            await pushStateToDrive(token, reconnectFn);
+          setDriveSyncStatus('syncing');
+          const cloud = await googleDriveSync.loadLatestSave(token);
+          const localStore = buildSyncedProfileStore();
+
+          if (!cloud) {
+            if (localStore.profiles.length > 0 || customUniversesRef.current.length > 0) {
+              await pushMergedPayloadToDrive(token, localStore, customUniversesRef.current);
+            } else {
+              hasDirtyLocalChangesRef.current = false;
+              setDriveSyncStatus('synced');
+            }
+            if (options?.alwaysNotifyOnSuccess) {
+              pushToast(
+                'Drive Synced',
+                `All ${localStore.profiles.length} ${localStore.profiles.length === 1 ? 'profile is' : 'profiles are'} backed up to Google Drive.`,
+                'positive',
+              );
+            }
+            return true;
+          }
+
+          driveFileIdRef.current = cloud.file.id;
+          lastCloudModifiedTimeRef.current = cloud.file.modifiedTime ?? lastCloudModifiedTimeRef.current;
+
+          const { merged, customUniverses: cloudCustom, shouldPushToCloud, switchedFromCloud } =
+            mergeCloudAndLocalProfiles(localStore, cloud.payload, cloud.file.modifiedTime);
+          const mergedCustom = mergeCustomUniverses(customUniversesRef.current, cloudCustom);
+
+          applyMergedStore(merged, mergedCustom, cloud.file.id, {
+            openRun: switchedFromCloud && options?.openRunOnCloudLoad,
+            updateActiveRun: switchedFromCloud,
+            modifiedTime: cloud.file.modifiedTime,
+          });
+
+          if (shouldPushToCloud || cloud.hadDuplicateFiles || hasDirtyLocalChangesRef.current) {
+            await pushMergedPayloadToDrive(token, merged, mergedCustom);
           } else {
+            hasDirtyLocalChangesRef.current = false;
             setDriveSyncStatus('synced');
           }
-          return;
-        }
 
-        driveFileIdRef.current = cloud.file.id;
-        const { merged, customUniverses: cloudCustom, shouldPushToCloud, switchedFromCloud } =
-          mergeCloudAndLocalProfiles(localStore, cloud.payload, cloud.file.modifiedTime);
-        const mergedCustom = mergeCustomUniverses(customUniversesRef.current, cloudCustom);
-
-        applyMergedStore(merged, mergedCustom, cloud.file.id, {
-          openRun: switchedFromCloud && options?.openRunOnCloudLoad,
-          updateActiveRun: switchedFromCloud,
-        });
-
-        if (shouldPushToCloud) {
-          await pushStateToDrive(token, reconnectFn);
-        } else {
-          setDriveSyncStatus('synced');
+          if (options?.alwaysNotifyOnSuccess || (switchedFromCloud && options?.showToast)) {
+            pushToast(
+              'Cloud Profiles Synced',
+              `Synced ${merged.profiles.length} ${merged.profiles.length === 1 ? 'profile' : 'profiles'} with Google Drive.`,
+              'positive',
+            );
+          }
+          return true;
+        } catch (err) {
+          if (err instanceof DriveTokenExpiredError) {
+            handleTokenExpired(reconnectFn);
+            return false;
+          }
+          setDriveSyncStatus('error');
+          return false;
         }
-
-        if (switchedFromCloud && options?.showToast) {
-          pushToast(
-            'Cloud Profiles Synced',
-            `Synced ${merged.profiles.length} ${merged.profiles.length === 1 ? 'profile' : 'profiles'} with your Google Drive appDataFolder.`,
-            'positive',
-          );
-        }
-      } catch (err) {
-        if (err instanceof DriveTokenExpiredError) {
-          handleTokenExpired(reconnectFn);
-          return;
-        }
-        setDriveSyncStatus('error');
-      }
+      });
     },
-    [applyMergedStore, buildSyncedProfileStore, handleTokenExpired, pushStateToDrive, pushToast],
+    [
+      applyMergedStore,
+      buildSyncedProfileStore,
+      handleTokenExpired,
+      pushMergedPayloadToDrive,
+      pushToast,
+      runSerializedSync,
+    ],
   );
 
   const signInGoogleRef = useRef<() => void>(() => {});
@@ -807,6 +932,8 @@ export default function StatusPulseApp() {
     accessTokenRef.current = null;
     tokenExpiresAtRef.current = 0;
     driveFileIdRef.current = null;
+    lastCloudModifiedTimeRef.current = null;
+    hasDirtyLocalChangesRef.current = false;
     tokenExpiredNotifiedRef.current = false;
     hasActiveSessionInTabRef.current = false;
     silentReconnectAttemptedRef.current = false;
@@ -821,11 +948,12 @@ export default function StatusPulseApp() {
       handleSignInGoogle();
       return;
     }
-    const ok = await pushStateToDrive(token, handleSignInGoogle);
-    if (ok) {
-      pushToast('Drive Synced', 'Your game state and photos are backed up to Google Drive.', 'positive');
-    }
-  }, [getValidAccessToken, handleSignInGoogle, pushStateToDrive, pushToast]);
+    await reconcileWithDrive(token, handleSignInGoogle, {
+      openRunOnCloudLoad: false,
+      showToast: true,
+      alwaysNotifyOnSuccess: true,
+    });
+  }, [getValidAccessToken, handleSignInGoogle, reconcileWithDrive]);
 
   // 2-second debounced auto-sync (+ immediate sync on critical game actions)
   useEffect(() => {
@@ -874,6 +1002,22 @@ export default function StatusPulseApp() {
     handleTokenExpired,
     pushStateToDrive,
   ]);
+
+  // Periodic background sync (every 30s) to propagate new profiles and progress across devices
+  useEffect(() => {
+    if (!hydrated || !googleUser) return;
+    const intervalId = setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
+      const token = getValidAccessToken();
+      if (!token) return;
+      reconcileWithDrive(token, () => signInGoogleRef.current(), {
+        openRunOnCloudLoad: false,
+        showToast: false,
+        onlyIfChanged: true,
+      });
+    }, 30_000);
+    return () => clearInterval(intervalId);
+  }, [getValidAccessToken, googleUser, hydrated, reconcileWithDrive]);
 
   // Check Google Drive for newer cross-device save when refocusing the tab
   useEffect(() => {
@@ -978,8 +1122,10 @@ export default function StatusPulseApp() {
   };
 
   const persistProfileStoreLocal = (nextStore: ProfileStoreState, activeRun: GameState | null) => {
+    hasDirtyLocalChangesRef.current = true;
     profileStoreRef.current = nextStore;
     setProfileStore(nextStore);
+    savedRunRef.current = activeRun;
     setSavedRun(activeRun);
     try {
       localStorage.setItem(STORAGE_KEY_PROFILES, JSON.stringify(nextStore));
@@ -2221,7 +2367,7 @@ export default function StatusPulseApp() {
 
   if (!hydrated) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#09090B] text-sm font-medium text-[#94A3B8]">
+      <div className="flex min-h-screen items-center justify-center bg-[#0C0A09] text-sm font-medium text-[#A89B8E]">
         Loading STATUS: PULSE...
       </div>
     );
@@ -2283,12 +2429,12 @@ export default function StatusPulseApp() {
                   t.tone === 'warning'
                     ? 'border-rose-500/40 bg-[#1B1217] text-rose-100'
                     : t.tone === 'positive'
-                      ? 'border-emerald-500/40 bg-[#121917] text-[#F8FAFC]'
-                      : 'border-[#2A2E3F] bg-[#12141C] text-[#F8FAFC]'
+                      ? 'border-emerald-500/40 bg-[#121917] text-[#FAF6F0]'
+                      : 'border-[#3D322B] bg-[#161210] text-[#FAF6F0]'
                 }`}
               >
                 <p className="text-xs font-bold">{t.title}</p>
-                <p className="mt-0.5 line-clamp-2 text-xs text-[#CBD5E1]">{t.detail}</p>
+                <p className="mt-0.5 line-clamp-2 text-xs text-[#D6C9BA]">{t.detail}</p>
                 {t.actionLabel && t.onAction && (
                   <button
                     type="button"
@@ -2319,7 +2465,7 @@ export default function StatusPulseApp() {
   const newsWires = gameState.characters.filter((c) => c.isNewsAccount && !c.isBlocked);
 
   return (
-    <div className="min-h-screen bg-[#09090B] pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-8 text-[#F8FAFC]">
+    <div className="min-h-screen bg-[#0C0A09] pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-8 text-[#FAF6F0]">
       <TopNav
         activeTab={activeTab}
         onSelectTab={setActiveTab}
@@ -2355,12 +2501,12 @@ export default function StatusPulseApp() {
                 t.tone === 'warning'
                   ? 'border-rose-500/40 bg-[#1B1217] text-rose-100'
                   : t.tone === 'positive'
-                    ? 'border-emerald-500/40 bg-[#121917] text-[#F8FAFC]'
-                    : 'border-[#2A2E3F] bg-[#12141C] text-[#F8FAFC]'
+                    ? 'border-emerald-500/40 bg-[#121917] text-[#FAF6F0]'
+                    : 'border-[#3D322B] bg-[#161210] text-[#FAF6F0]'
               }`}
             >
               <p className="text-xs font-bold">{t.title}</p>
-              <p className="mt-0.5 line-clamp-2 text-xs text-[#CBD5E1]">{t.detail}</p>
+              <p className="mt-0.5 line-clamp-2 text-xs text-[#D6C9BA]">{t.detail}</p>
               {t.actionLabel && t.onAction && (
                 <button
                   type="button"
@@ -2380,7 +2526,7 @@ export default function StatusPulseApp() {
           <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-12">
             {/* Left Sidebar: Status AI Player Card (Followers & Reputation ONLY) + Current Act Quests */}
             <aside className="hidden lg:block lg:col-span-3 space-y-4">
-              <div className="rounded-2xl border border-[#232634] bg-[#12141C] p-5">
+              <div className="rounded-none border border-[#2E2621] bg-[#161210] p-5">
                 <button
                   type="button"
                   onClick={() => setAccountModalId(gameState.player.id)}
@@ -2389,40 +2535,40 @@ export default function StatusPulseApp() {
                   <AvatarImage
                     src={gameState.player.avatar}
                     name={gameState.player.name}
-                    sizeClass="h-12 w-12 ring-1 ring-[#2E3348]"
+                    sizeClass="h-12 w-12 ring-1 ring-[#3D322B]"
                   />
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-bold text-[#F8FAFC] group-hover:underline">
+                    <p className="truncate text-sm font-bold text-[#FAF6F0] group-hover:underline">
                       {gameState.player.name}
                     </p>
-                    <p className="truncate text-xs text-[#94A3B8]">{gameState.player.handle}</p>
+                    <p className="truncate text-xs text-[#A89B8E]">{gameState.player.handle}</p>
                   </div>
                 </button>
 
-                <p className="mt-3 text-xs leading-relaxed text-[#CBD5E1]">
+                <p className="mt-3 text-xs leading-relaxed text-[#D6C9BA]">
                   {gameState.player.bio}
                 </p>
 
-                <div className="mt-4 grid grid-cols-2 gap-3 border-t border-[#232634] pt-3.5">
+                <div className="mt-4 grid grid-cols-2 gap-3 border-t border-[#2E2621] pt-3.5">
                   <div>
-                    <p className="text-base font-bold text-[#F8FAFC] tabular-nums">
+                    <p className="text-base font-bold text-[#FAF6F0] tabular-nums">
                       {formatCompactNumber(gameState.player.followers)}
                     </p>
-                    <p className="text-[11px] text-[#94A3B8]">Followers</p>
+                    <p className="text-[11px] text-[#A89B8E]">Followers</p>
                   </div>
                   <div>
-                    <p className="text-base font-bold text-indigo-300 tabular-nums">
+                    <p className="text-base font-bold text-amber-300 tabular-nums">
                       {gameState.player.reputation} / 100
                     </p>
-                    <p className="text-[11px] text-[#94A3B8]">Reputation</p>
+                    <p className="text-[11px] text-[#A89B8E]">Reputation</p>
                   </div>
                 </div>
 
                 {/* Status AI style Reputation Progress Bar */}
                 <div className="mt-3">
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#1D2130]">
+                  <div className="h-1.5 w-full overflow-hidden rounded-none bg-[#261F1A]">
                     <div
-                      className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-emerald-400 transition-all"
+                      className="h-full rounded-none bg-gradient-to-r from-amber-500 to-orange-400 transition-all"
                       style={{ width: `${Math.max(4, Math.min(100, gameState.player.reputation))}%` }}
                     />
                   </div>
@@ -2431,17 +2577,17 @@ export default function StatusPulseApp() {
                 <button
                   type="button"
                   onClick={() => setProfileSwitcherOpen(true)}
-                  className="mt-3.5 flex w-full items-center justify-between gap-2 rounded-xl border border-[#232634] bg-[#0D0F15] px-3 py-2 text-xs font-semibold text-[#CBD5E1] transition-colors hover:border-indigo-400/50 hover:text-white"
+                  className="mt-3.5 flex w-full items-center justify-between gap-2 rounded-none border border-[#2E2621] bg-[#100D0B] px-3 py-2 text-xs font-semibold text-[#D6C9BA] transition-colors hover:border-amber-400/50 hover:text-white"
                 >
                   <span className="flex items-center gap-1.5 truncate">
-                    <ArrowRightLeft className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
+                    <ArrowRightLeft className="h-3.5 w-3.5 shrink-0 text-amber-400" />
                     <span className="truncate">
                       {effectiveProfileStore.profiles.find(
                         (p) => p.id === effectiveProfileStore.activeProfileId,
                       )?.name ?? gameState.player.name}
                     </span>
                   </span>
-                  <span className="shrink-0 text-[11px] font-bold text-indigo-300 tabular-nums">
+                  <span className="shrink-0 text-[11px] font-bold text-amber-300 tabular-nums">
                     Switch ({effectiveProfileStore.profiles.length})
                   </span>
                 </button>
@@ -2449,41 +2595,41 @@ export default function StatusPulseApp() {
 
               {/* Active Act Tracker */}
               {gameState.gameMode === 'goal' && currentAct && (
-                <div className="rounded-2xl border border-[#232634] bg-[#12141C] p-5 space-y-3">
+                <div className="rounded-2xl border border-[#2E2621] bg-[#161210] p-5 space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-indigo-400 tabular-nums">
+                    <span className="text-xs font-semibold text-amber-400 tabular-nums">
                       Act {currentAct.actNumber} / {gameState.acts.length}
                     </span>
                     <button
                       type="button"
                       onClick={() => setActiveTab('story')}
-                      className="text-xs font-semibold text-[#F8FAFC] hover:underline"
+                      className="text-xs font-semibold text-[#FAF6F0] hover:underline"
                     >
                       Open Arc
                     </button>
                   </div>
-                  <h2 className="text-sm font-bold text-[#F8FAFC]">{currentAct.title}</h2>
-                  <p className="text-xs leading-relaxed text-[#94A3B8] line-clamp-3">
+                  <h2 className="text-sm font-bold text-[#FAF6F0]">{currentAct.title}</h2>
+                  <p className="text-xs leading-relaxed text-[#A89B8E] line-clamp-3">
                     {currentAct.summary}
                   </p>
-                  <ul className="space-y-2 border-t border-[#232634] pt-3">
+                  <ul className="space-y-2 border-t border-[#2E2621] pt-3">
                     {currentAct.quests.map((q) => (
                       <li key={q.id} className="flex items-center justify-between gap-2 text-xs">
                         <span className="flex items-center gap-1.5 min-w-0">
                           {q.completed ? (
                             <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
                           ) : (
-                            <Circle className="h-3.5 w-3.5 shrink-0 text-[#64748B]" />
+                            <Circle className="h-3.5 w-3.5 shrink-0 text-[#786B5E]" />
                           )}
                           <span
                             className={`truncate ${
-                              q.completed ? 'text-[#64748B] line-through' : 'text-[#E2E8F0]'
+                              q.completed ? 'text-[#786B5E] line-through' : 'text-[#EDE5DA]'
                             }`}
                           >
                             {q.label}
                           </span>
                         </span>
-                        <span className="font-semibold text-[#94A3B8] tabular-nums shrink-0">
+                        <span className="font-semibold text-[#A89B8E] tabular-nums shrink-0">
                           {q.currentCount}/{q.targetCount}
                         </span>
                       </li>
@@ -2496,7 +2642,7 @@ export default function StatusPulseApp() {
             {/* Center Feed Column */}
             <div className="space-y-3.5 sm:space-y-4 lg:col-span-6">
               {/* Compact Mobile Player Stats & Act Strip (shown below lg where sidebars hide) */}
-              <div className="rounded-2xl border border-[#232634] bg-[#12141C] p-3.5 lg:hidden space-y-2.5">
+              <div className="rounded-2xl border border-[#2E2621] bg-[#161210] p-3.5 lg:hidden space-y-2.5">
                 <div className="flex items-center justify-between gap-3">
                   <button
                     type="button"
@@ -2506,13 +2652,13 @@ export default function StatusPulseApp() {
                     <AvatarImage
                       src={gameState.player.avatar}
                       name={gameState.player.name}
-                      sizeClass="h-10 w-10 ring-1 ring-[#2E3348] shrink-0"
+                      sizeClass="h-10 w-10 ring-1 ring-[#3D322B] shrink-0"
                     />
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-bold text-[#F8FAFC]">
+                      <p className="truncate text-sm font-bold text-[#FAF6F0]">
                         {gameState.player.name}
                       </p>
-                      <p className="truncate text-[11px] text-[#94A3B8]">
+                      <p className="truncate text-[11px] text-[#A89B8E]">
                         {gameState.player.handle} · Day {gameState.dayNumber}
                       </p>
                     </div>
@@ -2520,23 +2666,23 @@ export default function StatusPulseApp() {
 
                   <div className="flex items-center gap-3 shrink-0 text-right tabular-nums">
                     <div>
-                      <p className="text-sm font-bold text-[#F8FAFC]">
+                      <p className="text-sm font-bold text-[#FAF6F0]">
                         {formatCompactNumber(gameState.player.followers)}
                       </p>
-                      <p className="text-[10px] text-[#94A3B8]">Followers</p>
+                      <p className="text-[10px] text-[#A89B8E]">Followers</p>
                     </div>
                     <div>
-                      <p className="text-sm font-bold text-indigo-300">
+                      <p className="text-sm font-bold text-amber-300">
                         {gameState.player.reputation}
                       </p>
-                      <p className="text-[10px] text-[#94A3B8]">Rep</p>
+                      <p className="text-[10px] text-[#A89B8E]">Rep</p>
                     </div>
                   </div>
                 </div>
 
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#1D2130]">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#261F1A]">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-emerald-400 transition-all"
+                    className="h-full rounded-full bg-gradient-to-r from-amber-500 to-emerald-400 transition-all"
                     style={{ width: `${Math.max(4, Math.min(100, gameState.player.reputation))}%` }}
                   />
                 </div>
@@ -2545,24 +2691,24 @@ export default function StatusPulseApp() {
                   <button
                     type="button"
                     onClick={() => setActiveTab('story')}
-                    className="flex w-full items-center justify-between gap-2 rounded-xl border border-[#232634] bg-[#0D0F15] px-3 py-2 text-left transition-colors hover:border-indigo-400/50"
+                    className="flex w-full items-center justify-between gap-2 rounded-xl border border-[#2E2621] bg-[#100D0B] px-3 py-2 text-left transition-colors hover:border-amber-400/50"
                   >
-                    <span className="min-w-0 truncate text-xs font-semibold text-[#E2E8F0]">
-                      <span className="text-indigo-400">
+                    <span className="min-w-0 truncate text-xs font-semibold text-[#EDE5DA]">
+                      <span className="text-amber-400">
                         Act {currentAct.actNumber}/{gameState.acts.length}:
                       </span>{' '}
                       {currentAct.title}
                     </span>
-                    <span className="shrink-0 text-[11px] font-bold text-indigo-300 tabular-nums">
+                    <span className="shrink-0 text-[11px] font-bold text-amber-300 tabular-nums">
                       {currentAct.quests.filter((q) => q.completed).length}/{currentAct.quests.length} · Open Arc
                     </span>
                   </button>
                 )}
 
                 <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px]">
-                  <span className="truncate text-[#94A3B8]">
+                  <span className="truncate text-[#A89B8E]">
                     Profile:{' '}
-                    <span className="font-semibold text-[#E2E8F0]">
+                    <span className="font-semibold text-[#EDE5DA]">
                       {effectiveProfileStore.profiles.find(
                         (p) => p.id === effectiveProfileStore.activeProfileId,
                       )?.name ?? gameState.player.name}
@@ -2571,7 +2717,7 @@ export default function StatusPulseApp() {
                   <button
                     type="button"
                     onClick={() => setProfileSwitcherOpen(true)}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#2A2E3F] bg-[#181B26] px-2.5 py-1 text-[11px] font-semibold text-indigo-300 hover:border-indigo-400/60 tabular-nums"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#3D322B] bg-[#201A16] px-2.5 py-1 text-[11px] font-semibold text-amber-300 hover:border-amber-400/60 tabular-nums"
                   >
                     <ArrowRightLeft className="h-3 w-3" />
                     <span>Switch ({effectiveProfileStore.profiles.length})</span>
@@ -2599,10 +2745,10 @@ export default function StatusPulseApp() {
               />
 
               {/* Live Autonomous Feed Trigger Bar */}
-              <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#232634] bg-[#12141C] px-3.5 py-3 sm:px-4">
+              <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#2E2621] bg-[#161210] px-3.5 py-3 sm:px-4">
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-bold text-[#F8FAFC]">Live Internet Pulse</p>
-                  <p className="line-clamp-1 text-[11px] text-[#94A3B8]">
+                  <p className="text-xs font-bold text-[#FAF6F0]">Live Internet Pulse</p>
+                  <p className="line-clamp-1 text-[11px] text-[#A89B8E]">
                     Trigger autonomous NPC posts, replies to News Wires, and banter now.
                   </p>
                 </div>
@@ -2610,9 +2756,9 @@ export default function StatusPulseApp() {
                   type="button"
                   disabled={isPulsingLive}
                   onClick={handleSimulateLivePulse}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-indigo-400/50 bg-indigo-500/15 px-3 sm:px-3.5 py-1.5 text-xs font-bold text-indigo-200 transition-colors hover:bg-indigo-500/25 disabled:opacity-50 whitespace-nowrap shrink-0"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-500/15 px-3 sm:px-3.5 py-1.5 text-xs font-bold text-amber-200 transition-colors hover:bg-amber-500/25 disabled:opacity-50 whitespace-nowrap shrink-0"
                 >
-                  <Zap className="h-3.5 w-3.5 text-indigo-400" />
+                  <Zap className="h-3.5 w-3.5 text-amber-400" />
                   <span>{isPulsingLive ? 'Simulating...' : 'Live Pulse'}</span>
                 </button>
               </div>
@@ -2635,10 +2781,10 @@ export default function StatusPulseApp() {
             {/* Right Sidebar: Anonymous Wires & Key Relationships with Emojis */}
             <aside className="hidden lg:block lg:col-span-3 space-y-4">
               {newsWires.length > 0 && (
-                <div className="rounded-2xl border border-[#232634] bg-[#12141C] p-5 space-y-3">
+                <div className="rounded-2xl border border-[#2E2621] bg-[#161210] p-5 space-y-3">
                   <div className="flex items-center gap-2">
                     <TrendingUp className="h-4 w-4 text-amber-400" />
-                    <h2 className="text-sm font-bold text-[#F8FAFC]">Anonymous Wires</h2>
+                    <h2 className="text-sm font-bold text-[#FAF6F0]">Anonymous Wires</h2>
                   </div>
                   <div className="space-y-2">
                     {newsWires.map((wire) => (
@@ -2646,12 +2792,12 @@ export default function StatusPulseApp() {
                         key={wire.id}
                         type="button"
                         onClick={() => setAccountModalId(wire.id)}
-                        className="flex w-full items-center gap-2.5 rounded-xl p-2 text-left hover:bg-[#181B26]"
+                        className="flex w-full items-center gap-2.5 rounded-xl p-2 text-left hover:bg-[#201A16]"
                       >
                         <AvatarImage src={wire.avatar} name={wire.name} sizeClass="h-9 w-9" />
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-xs font-bold text-[#F8FAFC]">{wire.name}</p>
-                          <p className="truncate text-[11px] text-[#94A3B8]">
+                          <p className="truncate text-xs font-bold text-[#FAF6F0]">{wire.name}</p>
+                          <p className="truncate text-[11px] text-[#A89B8E]">
                             {wire.handle} · {formatCompactNumber(wire.followers)}
                           </p>
                         </div>
@@ -2661,16 +2807,16 @@ export default function StatusPulseApp() {
                 </div>
               )}
 
-              <div className="rounded-2xl border border-[#232634] bg-[#12141C] p-5 space-y-3">
+              <div className="rounded-2xl border border-[#2E2621] bg-[#161210] p-5 space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <Users className="h-4 w-4 text-indigo-400" />
-                    <h2 className="text-sm font-bold text-[#F8FAFC]">Cast Pulse</h2>
+                    <Users className="h-4 w-4 text-amber-400" />
+                    <h2 className="text-sm font-bold text-[#FAF6F0]">Cast Pulse</h2>
                   </div>
                   <button
                     type="button"
                     onClick={() => setActiveTab('cast')}
-                    className="text-xs font-semibold text-indigo-400 hover:underline"
+                    className="text-xs font-semibold text-amber-400 hover:underline"
                   >
                     See all ({nonNewsRoster.length})
                   </button>
@@ -2684,19 +2830,19 @@ export default function StatusPulseApp() {
                         key={char.id}
                         type="button"
                         onClick={() => setAccountModalId(char.id)}
-                        className="flex w-full items-center justify-between gap-2 rounded-xl p-2 text-left hover:bg-[#181B26]"
+                        className="flex w-full items-center justify-between gap-2 rounded-xl p-2 text-left hover:bg-[#201A16]"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <AvatarImage src={char.avatar} name={char.name} sizeClass="h-8 w-8" />
                           <div className="min-w-0">
-                            <p className="truncate text-xs font-bold text-[#F8FAFC]">{char.name}</p>
-                            <p className="truncate text-[11px] text-[#94A3B8]">
+                            <p className="truncate text-xs font-bold text-[#FAF6F0]">{char.name}</p>
+                            <p className="truncate text-[11px] text-[#A89B8E]">
                               {getDynamicEmoji(char.specialDynamic)} {char.specialDynamic} ·{' '}
                               {tier.emoji} {tier.tierLabel}
                             </p>
                           </div>
                         </div>
-                        <span className="text-xs font-semibold text-[#CBD5E1] tabular-nums shrink-0">
+                        <span className="text-xs font-semibold text-[#D6C9BA] tabular-nums shrink-0">
                           {tier.score >= 0 ? `+${tier.score}` : tier.score}
                         </span>
                       </button>
