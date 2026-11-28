@@ -10,6 +10,7 @@ import {
   Link2,
   MessageSquare,
   Send,
+  Trash2,
   X,
 } from 'lucide-react';
 import type { Character, FeedPost } from '@/lib/types';
@@ -30,6 +31,7 @@ interface FeedPostCardProps {
   onToggleLike: (postId: string) => void;
   onReplyToPost: (postId: string, text: string, replyToHandle?: string, image?: string) => void;
   onOpenAccount: (characterId: string) => void;
+  onDeletePost?: (postId: string) => void;
 }
 
 export default function FeedPostCard({
@@ -40,6 +42,7 @@ export default function FeedPostCard({
   onToggleLike,
   onReplyToPost,
   onOpenAccount,
+  onDeletePost,
 }: FeedPostCardProps) {
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [visibleLimit, setVisibleLimit] = useState(DEFAULT_COMMENT_BATCH_SIZE);
@@ -202,11 +205,24 @@ export default function FeedPostCard({
               </p>
             </button>
 
-            {post.followerDelta ? (
-              <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold text-emerald-400 tabular-nums whitespace-nowrap shrink-0">
-                +{formatCompactNumber(post.followerDelta)}
-              </span>
-            ) : null}
+            <div className="flex items-center gap-1.5 shrink-0">
+              {post.followerDelta ? (
+                <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold text-emerald-400 tabular-nums whitespace-nowrap shrink-0">
+                  +{formatCompactNumber(post.followerDelta)}
+                </span>
+              ) : null}
+              {onDeletePost && (
+                <button
+                  type="button"
+                  onClick={() => onDeletePost(post.id)}
+                  aria-label="Delete post"
+                  title="Delete post"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-full text-zinc-500 transition-colors hover:bg-rose-500/15 hover:text-rose-400"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Optional Leak Headline */}
@@ -234,8 +250,8 @@ export default function FeedPostCard({
           )}
 
           {/* Action Bar (X / Instagram Minimal Icon Row) */}
-          <div className="mt-2.5 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-5 sm:gap-7 -ml-2">
+          <div className="mt-2.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-4 sm:gap-7 -ml-2">
               <button
                 type="button"
                 onClick={() => onToggleLike(post.id)}
@@ -273,6 +289,17 @@ export default function FeedPostCard({
                       : `View replies (${visibleComments.length})`}
                 </span>
               </button>
+
+              {onDeletePost && (
+                <button
+                  type="button"
+                  onClick={() => onDeletePost(post.id)}
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-full px-2.5 text-xs font-semibold text-zinc-500 transition-colors hover:bg-rose-500/10 hover:text-rose-400"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Delete</span>
+                </button>
+              )}
             </div>
 
             {visibleComments.length > 0 && !commentsOpen && (

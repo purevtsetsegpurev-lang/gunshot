@@ -501,6 +501,169 @@ export function deleteProfileFromStore(
   };
 }
 
+export function isCustomMediaUrl(url?: string | null): url is string {
+  if (!url || typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  return !trimmed.startsWith('data:image/svg+xml');
+}
+
+/**
+ * Propagates customized NPC profile pictures (`avatar`), NPC `galleryPhotos`,
+ * and player-saved photos (`player.galleryPhotos` + photos posted in feed/comments/stories/DMs)
+ * across all player profiles so that:
+ * 1) NPC avatars and galleries in a Universe are shared across all profiles in that Universe.
+ * 2) Photos saved or used on one player profile are available on every other player profile.
+ */
+export function propagateUniverseMediaAcrossProfiles(
+  profiles: SaveProfile[],
+  preferredSourceProfileId?: string | null,
+): SaveProfile[] {
+  if (!Array.isArray(profiles) || profiles.length === 0) return profiles;
+
+  // Order profiles so preferredSourceProfileId (if any) is inspected first, then newest updatedAt
+  const ordered = [...profiles].sort((a, b) => {
+    if (preferredSourceProfileId) {
+      if (a.id === preferredSourceProfileId && b.id !== preferredSourceProfileId) return -1;
+      if (b.id === preferredSourceProfileId && a.id !== preferredSourceProfileId) return 1;
+    }
+    return getEffectiveProfileTimestampMs(b) - getEffectiveProfileTimestampMs(a);
+  });
+
+  // 1. Collect shared player photos across ALL profiles
+  const sharedPlayerPhotos: string[] = [];
+  const seenPlayerPhotos = new Set<string>();
+  const addPlayerPhoto = (url?: string | null) => {
+    if (!isCustomMediaUrl(url)) return;
+    const trimmed = url.trim();
+    if (seenPlayerPhotos.has(trimmed)) return;
+    seenPlayerPhotos.add(trimmed);
+    sharedPlayerPhotos.push(trimmed);
+  };
+
+  for (const prof of ordered) {
+    const gs = prof.gameState;
+    if (!gs?.player) continue;
+    for (const url of gs.player.galleryPhotos ?? []) {
+      addPlayerPhoto(url);
+    }
+    for (const post of gs.posts ?? []) {
+      if ((post.authorId === gs.player.id || post.authorId === 'player') && post.image) {
+        addPlayerPhoto(post.image);
+      }
+      for (const cmt of post.comments ?? []) {
+        if ((cmt.authorId === gs.player.id || cmt.authorId === 'player') && cmt.image) {
+          addPlayerPhoto(cmt.image);
+        }
+      }
+    }
+    for (const story of gs.stories ?? []) {
+      if ((story.authorId === gs.player.id || story.authorId === 'player') && story.image) {
+        addPlayerPhoto(story.image);
+      }
+    }
+    for (const thread of gs.dmThreads ?? []) {
+      for (const msg of thread.messages ?? []) {
+        if (msg.isFromPlayer && msg.image) {
+          addPlayerPhoto(msg.image);
+        }
+      }
+    }
+  }
+
+  const cappedSharedPlayerPhotos = sharedPlayerPhotos.slice(0, 40);
+
+  // 2. Collect NPC avatars and NPC galleryPhotos per universe
+  const universeNpcAvatarMap = new Map<string, Map<string, string>>();
+  const universeNpcGalleryMap = new Map<string, Map<string, string[]>>();
+
+  for (const prof of ordered) {
+    const gs = prof.gameState;
+    if (!gs) continue;
+    const universeId = gs.activeUniverseId || 'default';
+    let avatarMap = universeNpcAvatarMap.get(universeId);
+    if (!avatarMap) {
+      avatarMap = new Map<string, string>();
+      universeNpcAvatarMap.set(universeId, avatarMap);
+    }
+    let galleryMap = universeNpcGalleryMap.get(universeId);
+    if (!galleryMap) {
+      galleryMap = new Map<string, string[]>();
+      universeNpcGalleryMap.set(universeId, galleryMap);
+    }
+
+    for (const char of gs.characters ?? []) {
+      if (!char?.id || char.isPlayer) continue;
+      const existingAvatar = avatarMap.get(char.id);
+      if (!existingAvatar) {
+        if (char.avatar) avatarMap.set(char.id, char.avatar);
+      } else if (!isCustomMediaUrl(existingAvatar) && isCustomMediaUrl(char.avatar)) {
+        // Upgrade default SVG avatar to custom photo/URL from another profile
+        avatarMap.set(char.id, char.avatar);
+      }
+
+      const existingGallery = galleryMap.get(char.id) ?? [];
+      const seenGallery = new Set(existingGallery);
+      for (const url of char.galleryPhotos ?? []) {
+        if (isCustomMediaUrl(url) && !seenGallery.has(url.trim())) {
+          seenGallery.add(url.trim());
+          existingGallery.push(url.trim());
+        }
+      }
+      if (existingGallery.length > 0) {
+        galleryMap.set(char.id, existingGallery.slice(0, 30));
+      }
+    }
+  }
+
+  // 3. Apply shared player photos & universe NPC avatars/galleries to every profile
+  return profiles.map((prof) => {
+    const gs = prof.gameState;
+    if (!gs?.player) return prof;
+    const universeId = gs.activeUniverseId || 'default';
+    const avatarMap = universeNpcAvatarMap.get(universeId);
+    const galleryMap = universeNpcGalleryMap.get(universeId);
+
+    const nextPlayerGallery =
+      cappedSharedPlayerPhotos.length > 0
+        ? cappedSharedPlayerPhotos
+        : gs.player.galleryPhotos ?? [];
+
+    const nextCharacters = (gs.characters ?? []).map((char) => {
+      if (!char?.id || char.isPlayer) return char;
+      const sharedAvatar = avatarMap?.get(char.id);
+      const sharedGallery = galleryMap?.get(char.id);
+      const resolvedAvatar =
+        sharedAvatar && (isCustomMediaUrl(sharedAvatar) || !isCustomMediaUrl(char.avatar))
+          ? sharedAvatar
+          : char.avatar;
+      const resolvedGallery =
+        sharedGallery && sharedGallery.length > 0 ? sharedGallery : char.galleryPhotos;
+
+      if (resolvedAvatar === char.avatar && resolvedGallery === char.galleryPhotos) {
+        return char;
+      }
+      return {
+        ...char,
+        avatar: resolvedAvatar,
+        ...(resolvedGallery ? { galleryPhotos: resolvedGallery } : {}),
+      };
+    });
+
+    return {
+      ...prof,
+      gameState: {
+        ...gs,
+        player: {
+          ...gs.player,
+          galleryPhotos: nextPlayerGallery,
+        },
+        characters: nextCharacters,
+      },
+    };
+  });
+}
+
 export function mergeCloudAndLocalProfiles(
   local: ProfileStoreState,
   cloud: CloudSavePayload,
@@ -594,9 +757,10 @@ export function mergeCloudAndLocalProfiles(
     }
   }
 
-  const mergedProfiles = Array.from(mergedMap.values()).sort(
+  const rawMergedProfiles = Array.from(mergedMap.values()).sort(
     (a, b) => getTimestampMs(b.updatedAt) - getTimestampMs(a.updatedAt),
   );
+  const mergedProfiles = propagateUniverseMediaAcrossProfiles(rawMergedProfiles);
 
   const cloudOverallMs = Math.max(
     getTimestampMs(cloud.updatedAt),

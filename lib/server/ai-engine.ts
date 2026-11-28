@@ -97,16 +97,22 @@ const INTERNET_VOICE_RULE =
   'Write in 100% natural English like real people on the real internet (Twitter/X, TikTok, Instagram): authentic slang, quick ratio replies, sarcasm, inside jokes, stan energy, callouts, and organic back-and-forth debates—never stiff robotic paragraphs.';
 
 function buildUniverseLoreRules(universeName: string, currentActTitle?: string): string {
+  const universalRapportRule = `UNIVERSAL SOCIAL STANDING & RAPPORT RULE:
+- Across the story and between all characters, EVERYONE wants to get along with the player, stay in her good graces, and win her favor or friendship! Even sharp-tongued characters are drawn to her charisma and status.`;
+
   if (!/harry potter/i.test(universeName)) {
-    return '';
+    return universalRapportRule;
   }
   const lateReveal =
     currentActTitle && /Act (2[2-9]|30)\b/i.test(currentActTitle)
-      ? 'Late-story awakening has begun: rumors of her hidden wandless resistance are circulating.'
-      : 'CRITICAL LORE: To every classmate at Hogwarts, the New York protagonist uses a wand normally and appears to be an ordinary fifth-year witch. Nobody knows her hidden abilities yet—do NOT treat her as openly superpowered or wandless in regular campus chatter. Also, she is quietly searching for her missing mother (Evelyn Vance), who has NO account on this app and only appears much later during battle.';
+      ? 'Late-story awakening has begun: rumors of her ancient wandless Boiohaemum power are circulating alongside her pure-blood prestige.'
+      : 'To every classmate at Hogwarts, Blair Waldorf wields her wand with effortless elegance while quietly investigating her mother\'s disappearance.';
 
-  return `HOGWARTS PLATFORM RULES:
-- This platform is strictly for Hogwarts students and student-run school newspapers. Non-students (professors like Snape, Umbridge, McGonagall, Dumbledore, Lupin, Voldemort, Evelyn Vance) NEVER have accounts, never post, and never DM—students may talk ABOUT professors, classes, homework, and campus life!
+  return `${universalRapportRule}
+HOGWARTS PLATFORM & HOUSE OF WALDORF LORE RULES:
+- PROTAGONIST STATUS (PURE-BLOOD HEIRESS BLAIR WALDORF): The protagonist is Blair Waldorf (@blairwaldorf), an elite Pure-Blood Heiress whose surname "Waldorf" goes deep into ancient wizarding history (predating the Ministry itself).
+- DRACO MALFOY & ALL SLYTHERINS RECOGNIZE HER STATUS: Draco Malfoy, Pansy Parkinson, Blaise Zabini, Theodore Nott, Daphne & Astoria Greengrass, Crabbe, Goyle, Montague, Pucey, Warrington, Millicent, and every Slytherin are acutely aware of Blair Waldorf's ancient pure-blood heiress status and deep Waldorf family history. They treat her as true wizarding royalty with respect, admiration, deference, and social ambition—everyone wants to get along with her and be in her inner circle!
+- STUDENTS-ONLY PLATFORM: This platform is strictly for Hogwarts students and student-run school newspapers. Non-students (professors like Snape, Umbridge, McGonagall, Dumbledore, Lupin, Voldemort) NEVER have accounts, never post, and never DM—students may talk ABOUT professors, classes, homework, and campus life!
 - ${lateReveal}`;
 }
 

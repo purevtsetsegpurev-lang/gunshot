@@ -83,16 +83,16 @@ export const PREBUILT_UNIVERSES: UniverseConfig[] = [
   {
     id: 'harry-potter',
     name: 'Harry Potter Universe',
-    tagline: '74-account Hogwarts student pulse, school newspapers & hidden past',
+    tagline: '75-account Hogwarts student pulse, pure-blood dynasty & school newspapers',
     setting: 'Hogwarts Castle · Quidditch Pitch · Hogsmeade · Library Annex',
     aestheticAccent: '#6366F1',
     themeDescription:
-      'You are an ordinary-looking Year 5 wand-wielding transfer student from New York quietly searching Hogwarts for clues to your missing mother—while your hidden abilities wait beneath the surface.',
-    defaultPlayerName: 'Clara Vance',
-    defaultPlayerHandle: '@clara.vance',
-    defaultPlayerRole: 'New York Year 5 Transfer · Hogwarts Student',
+      'You are Blair Waldorf, pure-blood heiress of the ancient House of Waldorf whose family name goes deep into wizarding history. Everyone at Hogwarts wants to get along with you—and Draco Malfoy and all of Slytherin acutely recognize and respect your elite pure-blood status.',
+    defaultPlayerName: 'Blair Waldorf',
+    defaultPlayerHandle: '@blairwaldorf',
+    defaultPlayerRole: 'Pure-Blood Heiress · Ancient House of Waldorf',
     defaultPlayerBio:
-      'just transferred from New York City with my wand, zero chill for double Potions, and a quiet reason to stay at Hogwarts. keep me off hogwarts tea.',
+      'pure-blood heiress of the ancient House of Waldorf. old magic, deep wizarding history, and everyone at Hogwarts wants a seat at my table.',
     storyPresets: [
       {
         label: 'Great Hall Candles',

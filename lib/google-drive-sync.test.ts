@@ -577,5 +577,87 @@ test('mergeCloudAndLocalProfiles syncs character and bio (popisek) edits across 
   assert.equal(syncedProfile?.gameState.characters[0]?.galleryPhotos?.[0], 'https://example.com/g1.jpg');
 });
 
+test('propagateUniverseMediaAcrossProfiles shares saved player photos across all profiles and propagates Universe NPC avatars', async () => {
+  const { createProfileRecord, propagateUniverseMediaAcrossProfiles } =
+    await import('./google-drive-sync');
 
+  const gsProfile1 = makeMinimalGameState('2026-11-28T12:10:00.000Z');
+  gsProfile1.player.galleryPhotos = ['https://i.pinimg.com/originals/11/22/33/shared-player-photo.jpg'];
+  gsProfile1.posts = [
+    {
+      id: 'post-1',
+      authorId: 'player',
+      content: 'Slytherin common room tonight',
+      image: 'https://i.pinimg.com/originals/44/55/66/post-attachment.jpg',
+      timestamp: 'Just now',
+      likes: 18,
+      isScandal: false,
+      comments: [],
+    },
+  ];
+  gsProfile1.characters = [
+    {
+      id: 'hp-draco',
+      name: 'Draco Malfoy',
+      handle: '@d_malfoy',
+      role: 'Slytherin Prince',
+      bio: 'Pure-blood loyalty.',
+      avatar: 'https://i.pinimg.com/originals/aa/bb/cc/custom-draco-avatar.jpg',
+      galleryPhotos: ['https://i.pinimg.com/originals/dd/ee/ff/draco-gallery-1.jpg'],
+      personality: 'Arrogant',
+      isNewsAccount: false,
+      followers: 5000,
+      reputation: 90,
+      relationshipScore: 35,
+      specialDynamic: 'Inner Circle',
+      dmFrequency: 'high',
+    },
+  ];
 
+  const gsProfile2 = makeMinimalGameState('2026-11-28T12:00:00.000Z');
+  gsProfile2.player.galleryPhotos = [];
+  gsProfile2.characters = [
+    {
+      id: 'hp-draco',
+      name: 'Draco Malfoy',
+      handle: '@d_malfoy',
+      role: 'Slytherin Prince',
+      bio: 'Pure-blood loyalty.',
+      avatar: 'https://picsum.photos/seed/hp-draco/200/200',
+      personality: 'Arrogant',
+      isNewsAccount: false,
+      followers: 5000,
+      reputation: 90,
+      relationshipScore: 10,
+      specialDynamic: 'Friends',
+      dmFrequency: 'medium',
+    },
+  ];
+
+  const p1 = createProfileRecord(gsProfile1, 'Blair Run 1', 'prof-1');
+  const p2 = createProfileRecord(gsProfile2, 'Blair Run 2', 'prof-2');
+
+  const propagated = propagateUniverseMediaAcrossProfiles([p1, p2], 'prof-1');
+  const updatedP2 = propagated.find((p) => p.id === 'prof-2')!;
+
+  // NPC avatar and gallery from Universe in Profile 1 propagated into Profile 2
+  assert.equal(
+    updatedP2.gameState.characters[0]?.avatar,
+    'https://i.pinimg.com/originals/aa/bb/cc/custom-draco-avatar.jpg',
+  );
+  assert.deepEqual(updatedP2.gameState.characters[0]?.galleryPhotos, [
+    'https://i.pinimg.com/originals/dd/ee/ff/draco-gallery-1.jpg',
+  ]);
+
+  // Player photos from Profile 1 are also saved on Profile 2
+  assert.ok(
+    updatedP2.gameState.player.galleryPhotos?.includes(
+      'https://i.pinimg.com/originals/11/22/33/shared-player-photo.jpg',
+    ),
+  );
+  assert.ok(
+    updatedP2.gameState.player.galleryPhotos?.includes(
+      'https://i.pinimg.com/originals/44/55/66/post-attachment.jpg',
+    ),
+  );
+});

@@ -367,14 +367,14 @@ export default function FeedComposer({
           {/* Post As Switcher: Player Profile vs Open Gossip Girl Account */}
           {gossipGirlAccount && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.08] bg-[#09090B] px-3 py-2">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
                   Post As:
                 </span>
                 <div
                   role="group"
                   aria-label="Choose posting account"
-                  className="inline-flex items-center gap-1 rounded-full border border-white/[0.1] bg-black p-0.5"
+                  className="inline-flex flex-wrap items-center gap-1 rounded-2xl sm:rounded-full border border-white/[0.1] bg-black p-0.5 max-w-full"
                 >
                   <button
                     type="button"
@@ -382,14 +382,14 @@ export default function FeedComposer({
                       setPostAsGossipGirl(false);
                       setPostError('');
                     }}
-                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold transition-colors ${
+                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 sm:px-3 py-1 text-xs font-bold transition-colors ${
                       !postAsGossipGirl
                         ? 'bg-[#1D9BF0] text-white'
                         : 'text-zinc-400 hover:text-white'
                     }`}
                   >
-                    <AvatarImage src={player.avatar} name={player.name} sizeClass="h-4 w-4" />
-                    <span>{player.name}</span>
+                    <AvatarImage src={player.avatar} name={player.name} sizeClass="h-4 w-4 shrink-0" />
+                    <span className="truncate max-w-[120px] sm:max-w-none">{player.name}</span>
                   </button>
                   <button
                     type="button"
@@ -397,7 +397,7 @@ export default function FeedComposer({
                       setPostAsGossipGirl(true);
                       setPostError('');
                     }}
-                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold transition-colors ${
+                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 sm:px-3 py-1 text-xs font-bold transition-colors ${
                       postAsGossipGirl
                         ? 'bg-gradient-to-r from-amber-500 via-rose-500 to-fuchsia-600 text-white'
                         : 'text-zinc-400 hover:text-white'
@@ -406,7 +406,7 @@ export default function FeedComposer({
                     <AvatarImage
                       src={gossipGirlAccount.avatar}
                       name={gossipGirlAccount.name}
-                      sizeClass="h-4 w-4"
+                      sizeClass="h-4 w-4 shrink-0"
                     />
                     <span>Gossip Girl (@gossipgirl)</span>
                   </button>
@@ -568,6 +568,37 @@ export default function FeedComposer({
                   Apply
                 </button>
               </div>
+              {Array.isArray(player.galleryPhotos) && player.galleryPhotos.length > 0 && (
+                <div className="space-y-1.5 border-t border-white/[0.08] pt-2.5">
+                  <p className="text-[11px] font-bold text-zinc-400">
+                    Saved Photos (Shared Across All Profiles)
+                  </p>
+                  <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
+                    {player.galleryPhotos.slice(0, 12).map((url, idx) => (
+                      <button
+                        key={`${url}-${idx}`}
+                        type="button"
+                        onClick={() => {
+                          setPostImage(url);
+                          setPostError('');
+                        }}
+                        className={`relative h-14 w-14 shrink-0 overflow-hidden rounded-xl border transition-all ${
+                          postImage === url
+                            ? 'border-sky-400 ring-2 ring-sky-400'
+                            : 'border-white/[0.12] hover:border-white/[0.3]'
+                        }`}
+                      >
+                        <img
+                          src={url}
+                          alt={`Saved photo ${idx + 1}`}
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover"
+                        />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               {presets.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
                   {presets.map((p) => (

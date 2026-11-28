@@ -119,7 +119,7 @@ export default function StartScreen({
   };
 
   return (
-    <div className="min-h-screen bg-black text-zinc-50 selection:bg-sky-500/30 selection:text-sky-200">
+    <div className="min-h-dvh w-full max-w-[100vw] overflow-x-hidden bg-black text-zinc-50 selection:bg-sky-500/30 selection:text-sky-200">
       {/* Subtle Top Ambient Glow */}
       <div
         aria-hidden="true"
@@ -127,15 +127,15 @@ export default function StartScreen({
       />
 
       {/* Sticky X / Instagram Web Top Header */}
-      <header className="sticky top-0 z-30 border-b border-white/[0.1] bg-black/80 backdrop-blur-xl">
-        <div className="mx-auto flex h-14 sm:h-16 max-w-7xl items-center justify-between gap-3 sm:gap-8 px-3.5 sm:px-6">
-          <div className="flex items-center gap-2.5 shrink-0">
-            <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-tr from-amber-400 via-rose-500 to-fuchsia-600 p-[1.5px] shadow-[0_0_20px_rgba(236,72,153,0.28)]">
+      <header className="sticky top-0 z-30 w-full max-w-[100vw] overflow-x-hidden border-b border-white/[0.1] bg-black/85 backdrop-blur-xl">
+        <div className="mx-auto flex h-14 sm:h-16 w-full max-w-7xl items-center justify-between gap-2 sm:gap-8 px-3 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2 shrink-0">
+            <span className="inline-flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-tr from-amber-400 via-rose-500 to-fuchsia-600 p-[1.5px] shadow-[0_0_20px_rgba(236,72,153,0.28)]">
               <span className="flex h-full w-full items-center justify-center rounded-full bg-black text-xs font-black tracking-tighter text-white">
                 S
               </span>
             </span>
-            <span className="text-base sm:text-lg font-extrabold tracking-tight text-white whitespace-nowrap">
+            <span className="truncate text-sm sm:text-lg font-extrabold tracking-tight text-white whitespace-nowrap">
               STATUS: PULSE
             </span>
           </div>
@@ -152,7 +152,7 @@ export default function StartScreen({
             </a>
           </nav>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {googleUser && (
               <div className="hidden sm:flex items-center gap-2 rounded-full border border-white/[0.1] bg-zinc-900/90 px-3 py-1.5 text-xs">
                 <AvatarImage
@@ -184,7 +184,7 @@ export default function StartScreen({
               <button
                 type="button"
                 onClick={onOpenProfiles}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-white/[0.12] bg-zinc-900 px-3.5 py-1.5 text-xs font-semibold text-zinc-100 transition-colors hover:border-sky-400/60 hover:bg-zinc-800 whitespace-nowrap shrink-0 tabular-nums"
+                className="inline-flex min-h-[34px] sm:min-h-[38px] items-center gap-1 sm:gap-1.5 rounded-full border border-white/[0.12] bg-zinc-900 px-2.5 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-semibold text-zinc-100 transition-colors hover:border-sky-400/60 hover:bg-zinc-800 whitespace-nowrap shrink-0 tabular-nums"
               >
                 <ArrowRightLeft className="h-3.5 w-3.5 text-sky-400" />
                 <span>Profiles ({profilesCount})</span>
@@ -194,7 +194,7 @@ export default function StartScreen({
               <button
                 type="button"
                 onClick={onContinueSaved}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-white px-4 py-1.5 text-xs font-bold text-black transition-colors hover:bg-zinc-200 whitespace-nowrap shrink-0"
+                className="inline-flex min-h-[34px] sm:min-h-[38px] items-center gap-1.5 rounded-full bg-white px-3 sm:px-4 py-1.5 text-[11px] sm:text-xs font-bold text-black transition-colors hover:bg-zinc-200 whitespace-nowrap shrink-0"
               >
                 <Play className="h-3.5 w-3.5 fill-black" />
                 <span>Continue Run</span>
@@ -203,7 +203,7 @@ export default function StartScreen({
               <button
                 type="button"
                 onClick={onOpenCreateUniverse}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-white/[0.12] bg-zinc-900 px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:border-white/[0.25] hover:bg-zinc-800 whitespace-nowrap shrink-0"
+                className="inline-flex min-h-[34px] sm:min-h-[38px] items-center gap-1.5 rounded-full border border-white/[0.12] bg-zinc-900 px-3 sm:px-4 py-1.5 text-[11px] sm:text-xs font-semibold text-white transition-colors hover:border-white/[0.25] hover:bg-zinc-800 whitespace-nowrap shrink-0"
               >
                 <Plus className="h-3.5 w-3.5 text-sky-400" />
                 <span>Create Universe</span>
@@ -213,14 +213,14 @@ export default function StartScreen({
         </div>
       </header>
 
-      <main className="relative z-10 mx-auto max-w-7xl px-3.5 py-6 sm:px-6 sm:py-8 lg:py-10 space-y-8 sm:space-y-10">
+      <main className="relative z-10 mx-auto w-full max-w-7xl overflow-x-hidden px-3 py-5 sm:px-6 sm:py-8 lg:py-10 space-y-8 sm:space-y-10">
         {/* Hero Split */}
-        <section className="grid grid-cols-1 items-stretch gap-5 sm:gap-6 lg:grid-cols-12">
-          <div className="flex flex-col justify-between rounded-3xl border border-white/[0.1] bg-[#09090B] p-6 sm:p-9 lg:col-span-7 shadow-[0_24px_60px_rgba(0,0,0,0.75)]">
+        <section className="grid w-full max-w-full grid-cols-1 items-stretch gap-5 sm:gap-6 lg:grid-cols-12">
+          <div className="min-w-0 flex flex-col justify-between rounded-3xl border border-white/[0.1] bg-[#09090B] p-5 sm:p-9 lg:col-span-7 shadow-[0_24px_60px_rgba(0,0,0,0.75)]">
             <div>
-              <div className="inline-flex items-center gap-2 rounded-full border border-white/[0.1] bg-white/[0.04] px-3 py-1 text-xs font-semibold text-sky-400">
-                <Flame className="h-3.5 w-3.5 text-rose-500" />
-                <span>Social Network &amp; Fandom Life Simulator · Unlimited Actions</span>
+              <div className="inline-flex max-w-full items-center gap-2 rounded-full border border-white/[0.1] bg-white/[0.04] px-3 py-1 text-[11px] sm:text-xs font-semibold text-sky-400">
+                <Flame className="h-3.5 w-3.5 shrink-0 text-rose-500" />
+                <span className="truncate">Social Network &amp; Fandom Life Simulator · Unlimited Actions</span>
               </div>
               <h1
                 className="mt-4 text-3xl font-extrabold tracking-tight text-white sm:text-5xl sm:leading-[1.08]"

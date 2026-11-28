@@ -28,9 +28,9 @@ export default function StoriesBar({
   return (
     <section
       aria-label="Stories"
-      className="border-b border-white/[0.1] bg-black px-3.5 py-3.5 sm:px-5 sm:py-4"
+      className="w-full max-w-full overflow-hidden border-b border-white/[0.1] bg-black px-3 py-3 sm:px-5 sm:py-4"
     >
-      <div className="no-scrollbar flex items-center gap-3.5 sm:gap-4.5 overflow-x-auto">
+      <div className="no-scrollbar flex w-full max-w-full items-center gap-3.5 sm:gap-4.5 overflow-x-auto overscroll-x-contain touch-pan-x">
         {/* Share Story Trigger (Instagram Web style) */}
         <button
           type="button"

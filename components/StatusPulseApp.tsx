@@ -52,10 +52,12 @@ import {
   fetchAppConfig,
   fetchGoogleUserInfo,
   googleDriveSync,
+  isCustomMediaUrl,
   loadGoogleIdentityServices,
   mergeCloudAndLocalProfiles,
   mergeCustomUniverses,
   parseStoredGoogleUser,
+  propagateUniverseMediaAcrossProfiles,
   renameProfileInStore,
   switchProfileInStore,
   upsertProfileInList,
@@ -94,23 +96,64 @@ const EMPTY_PROFILE_STORE: ProfileStoreState = {
 };
 
 function migrateSavedRun(raw: GameState): GameState {
+  const hpUniverse = PREBUILT_UNIVERSES.find((u) => u.id === 'harry-potter');
+  const isHp = raw.activeUniverseId === 'harry-potter';
+  const isLegacyDefaultProtagonist =
+    isHp &&
+    (raw.player?.name === 'Clara Vance' ||
+      raw.player?.name === 'Elena Vance' ||
+      raw.player?.handle === '@claravance' ||
+      raw.player?.handle === '@elenavance');
+
+  const migratedPlayer: Character = {
+    ...raw.player,
+    ...(isLegacyDefaultProtagonist
+      ? {
+          name: 'Blair Waldorf',
+          handle: '@blairwaldorf',
+          role: 'Pure-Blood Heiress · Ancient House of Waldorf',
+          bio: 'pure-blood heiress of the ancient House of Waldorf. old magic, deep wizarding history, and everyone at Hogwarts wants a seat at my table.',
+        }
+      : isHp && raw.player?.name === 'Blair Waldorf' && !raw.player?.role?.includes('Waldorf')
+        ? {
+            role: 'Pure-Blood Heiress · Ancient House of Waldorf',
+          }
+        : {}),
+    dmFrequency: raw.player.dmFrequency ?? 'medium',
+    galleryPhotos:
+      Array.isArray(raw.player?.galleryPhotos) && raw.player.galleryPhotos.length > 0
+        ? raw.player.galleryPhotos
+        : [
+            'https://i.pinimg.com/736x/48/a6/9e/48a69e3a2bb373e86aa21370fa83ed84.jpg',
+            'https://i.pinimg.com/736x/77/03/6c/77036c43c54f0fe9d6e5f39390775ee6.jpg',
+            'https://i.pinimg.com/originals/c2/f7/c6/c2f7c6a82f34bb3f3c9c96682e992687.jpg',
+            'https://i.pinimg.com/736x/7c/34/49/7c34491a3250a393813b5d42c6583ad8.jpg',
+            'https://i.pinimg.com/736x/f5/37/64/f537641d4ef73df08eefb55aaad6fede.jpg',
+          ],
+  };
+
+  const hpSeedMap = new Map<string, Character>(
+    (hpUniverse?.characters ?? []).map((c) => [c.id, c]),
+  );
+
+  const migratedPosts = Array.isArray(raw.posts)
+    ? raw.posts.map((p) => {
+        if (isHp && p.id === 'hp-post-1' && p.content.includes('new transfer arrived')) {
+          return {
+            ...p,
+            content:
+              'SPOTTED AT THE SLYTHERIN TABLE: Pure-blood heiress Blair Waldorf (@blairwaldorf) barely sat down in the Great Hall before Draco Malfoy himself made room for her and half of Gryffindor tried to catch her eye. When your surname goes deeper into wizarding history than half the Sacred Twenty-Eight, everyone wants to be in your good graces.',
+          };
+        }
+        return p;
+      })
+    : [];
+
   return {
     ...raw,
     version: 4,
-    player: {
-      ...raw.player,
-      dmFrequency: raw.player.dmFrequency ?? 'medium',
-      galleryPhotos:
-        Array.isArray(raw.player?.galleryPhotos) && raw.player.galleryPhotos.length > 0
-          ? raw.player.galleryPhotos
-          : [
-              'https://i.pinimg.com/736x/48/a6/9e/48a69e3a2bb373e86aa21370fa83ed84.jpg',
-              'https://i.pinimg.com/736x/77/03/6c/77036c43c54f0fe9d6e5f39390775ee6.jpg',
-              'https://i.pinimg.com/originals/c2/f7/c6/c2f7c6a82f34bb3f3c9c96682e992687.jpg',
-              'https://i.pinimg.com/736x/7c/34/49/7c34491a3250a393813b5d42c6583ad8.jpg',
-              'https://i.pinimg.com/736x/f5/37/64/f537641d4ef73df08eefb55aaad6fede.jpg',
-            ],
-    },
+    player: migratedPlayer,
+    posts: migratedPosts,
     characters: ensureGossipGirlInCharacters(raw.characters ?? []).map((c) => {
       let nextRelScore = Number(c.relationshipScore) || 0;
       if ((raw.version ?? 1) < 4) {
@@ -118,8 +161,21 @@ function migrateSavedRun(raw: GameState): GameState {
       } else {
         nextRelScore = Math.max(0, Math.min(100, Math.round(nextRelScore)));
       }
+      const hpSeed = isHp ? hpSeedMap.get(c.id) : undefined;
+      const shouldUpgradeHpLore =
+        Boolean(hpSeed) &&
+        typeof hpSeed?.personality === 'string' &&
+        hpSeed.personality.includes('Waldorf') &&
+        !c.personality.includes('Waldorf');
+
       return {
         ...c,
+        ...(shouldUpgradeHpLore && hpSeed
+          ? {
+              personality: hpSeed.personality,
+              thoughtBubble: hpSeed.thoughtBubble || c.thoughtBubble,
+            }
+          : {}),
         relationshipScore: nextRelScore,
         dmFrequency: c.dmFrequency ?? (c.isNewsAccount ? 'low' : 'medium'),
         isBlocked: Boolean(c.isBlocked),
@@ -162,6 +218,11 @@ export default function StatusPulseApp() {
   const [refreshingThoughtCharId, setRefreshingThoughtCharId] = useState<string | null>(null);
   const [showApiKeySettings, setShowApiKeySettings] = useState(false);
   const [toasts, setToasts] = useState<NotificationToast[]>([]);
+  const [undoInfo, setUndoInfo] = useState<{ count: number; lastLabel: string }>({
+    count: 0,
+    lastLabel: '',
+  });
+  const undoStackRef = useRef<Array<{ label: string; state: GameState }>>([]);
 
   // Google Sign-In & Drive appDataFolder sync state (access token strictly in memory)
   const [googleClientId, setGoogleClientId] = useState('');
@@ -240,6 +301,50 @@ export default function StatusPulseApp() {
     [],
   );
 
+  const clearUndoStack = useCallback(() => {
+    undoStackRef.current = [];
+    setUndoInfo({ count: 0, lastLabel: '' });
+  }, []);
+
+  const pushUndoSnapshot = useCallback((label: string, explicitState?: GameState | null) => {
+    const snapSource = explicitState ?? gameStateRef.current;
+    if (!snapSource) return;
+    try {
+      const cloned = JSON.parse(JSON.stringify(snapSource)) as GameState;
+      const nextStack = [...undoStackRef.current.slice(-14), { label, state: cloned }];
+      undoStackRef.current = nextStack;
+      setUndoInfo({
+        count: nextStack.length,
+        lastLabel: label,
+      });
+    } catch {
+      // Ignore cloning errors
+    }
+  }, []);
+
+  const handleUndoMove = useCallback(() => {
+    const stack = undoStackRef.current;
+    if (stack.length === 0) return;
+    const popped = stack[stack.length - 1];
+    const remaining = stack.slice(0, -1);
+    undoStackRef.current = remaining;
+    setUndoInfo({
+      count: remaining.length,
+      lastLabel: remaining[remaining.length - 1]?.label ?? '',
+    });
+
+    const nowIso = new Date().toISOString();
+    const restored: GameState = {
+      ...popped.state,
+      updatedAt: nowIso,
+    };
+    pendingImmediateSyncRef.current = true;
+    hasDirtyLocalChangesRef.current = true;
+    gameStateRef.current = restored;
+    setGameState(restored);
+    pushToast('Move Undone', `Reverted: ${popped.label}`, 'positive');
+  }, [pushToast]);
+
   // Load saved state, multi-profile store, /api/config, & ?autostart=1 on mount
   useEffect(() => {
     let loadedRun: GameState | null = null;
@@ -259,7 +364,7 @@ export default function StatusPulseApp() {
       if (rawProfiles) {
         const parsedStore = JSON.parse(rawProfiles) as Partial<ProfileStoreState>;
         if (parsedStore && Array.isArray(parsedStore.profiles)) {
-          const migratedProfiles: SaveProfile[] = parsedStore.profiles
+          const rawMigratedProfiles: SaveProfile[] = parsedStore.profiles
             .filter((p) => p && typeof p.id === 'string' && p.gameState?.player)
             .map((p) => ({
               ...p,
@@ -267,9 +372,13 @@ export default function StatusPulseApp() {
             }));
           const resolvedActiveId =
             parsedStore.activeProfileId &&
-            migratedProfiles.some((p) => p.id === parsedStore.activeProfileId)
+            rawMigratedProfiles.some((p) => p.id === parsedStore.activeProfileId)
               ? parsedStore.activeProfileId
-              : migratedProfiles[0]?.id ?? null;
+              : rawMigratedProfiles[0]?.id ?? null;
+          const migratedProfiles = propagateUniverseMediaAcrossProfiles(
+            rawMigratedProfiles,
+            resolvedActiveId,
+          );
           loadedStore = {
             activeProfileId: resolvedActiveId,
             profiles: migratedProfiles,
@@ -374,9 +483,10 @@ export default function StatusPulseApp() {
       gameState,
       updatedAt: gameState.updatedAt || existing.updatedAt,
     };
+    const upserted = upsertProfileInList(profileStore.profiles, updatedProfile);
     return {
       ...profileStore,
-      profiles: upsertProfileInList(profileStore.profiles, updatedProfile),
+      profiles: propagateUniverseMediaAcrossProfiles(upserted, activeId),
     };
   }, [gameState, profileStore]);
 
@@ -399,10 +509,12 @@ export default function StatusPulseApp() {
         updatedAt: fromCloud && existing?.updatedAt ? existing.updatedAt : nowIso,
         gameState: updated,
       };
+      const upserted = upsertProfileInList(currentStore.profiles, nextProfile);
+      const propagatedProfiles = propagateUniverseMediaAcrossProfiles(upserted, targetId);
       const nextStore: ProfileStoreState = {
         ...currentStore,
         activeProfileId: targetId,
-        profiles: upsertProfileInList(currentStore.profiles, nextProfile),
+        profiles: propagatedProfiles,
         updatedAt: fromCloud && currentStore.updatedAt ? currentStore.updatedAt : nowIso,
       };
       profileStoreRef.current = nextStore;
@@ -472,10 +584,11 @@ export default function StatusPulseApp() {
             (Date.parse(updatedAt) || 0)
           ? updatedAt
           : baseStore.updatedAt;
+    const upserted = upsertProfileInList(baseStore.profiles, updatedProfile);
     return {
       ...baseStore,
       activeProfileId: activeId,
-      profiles: upsertProfileInList(baseStore.profiles, updatedProfile),
+      profiles: propagateUniverseMediaAcrossProfiles(upserted, activeId),
       updatedAt: storeUpdatedAt,
     };
   }, []);
@@ -501,10 +614,14 @@ export default function StatusPulseApp() {
         // Ignore quota errors
       }
 
-      const migratedProfiles: SaveProfile[] = nextStore.profiles.map((p) => ({
+      const rawMigratedProfiles: SaveProfile[] = nextStore.profiles.map((p) => ({
         ...p,
         gameState: migrateSavedRun(p.gameState),
       }));
+      const migratedProfiles = propagateUniverseMediaAcrossProfiles(
+        rawMigratedProfiles,
+        nextStore.activeProfileId,
+      );
       const migratedStore: ProfileStoreState = {
         ...nextStore,
         profiles: migratedProfiles,
@@ -1175,6 +1292,16 @@ export default function StatusPulseApp() {
     }
   };
 
+  const prependPlayerGalleryPhoto = (
+    gallery: string[] | undefined,
+    newUrl?: string,
+  ): string[] => {
+    const existing = Array.isArray(gallery) ? gallery : [];
+    if (!isCustomMediaUrl(newUrl)) return existing;
+    const trimmed = newUrl.trim();
+    return [trimmed, ...existing.filter((u) => u !== trimmed)].slice(0, 40);
+  };
+
   const handleStartNewGame = (params: {
     universe: UniverseConfig;
     gameMode: GameMode;
@@ -1190,23 +1317,30 @@ export default function StatusPulseApp() {
     });
     const currentStore = buildSyncedProfileStore();
     const newProfile = createProfileRecord(fresh, params.profileName || fresh.player.name);
+    const upserted = upsertProfileInList(currentStore.profiles, newProfile);
+    const propagated = propagateUniverseMediaAcrossProfiles(
+      upserted,
+      currentStore.activeProfileId || newProfile.id,
+    );
+    const hydratedNewProfile = propagated.find((p) => p.id === newProfile.id) ?? newProfile;
     const nextStore: ProfileStoreState = {
       ...currentStore,
-      activeProfileId: newProfile.id,
-      profiles: upsertProfileInList(currentStore.profiles, newProfile),
-      updatedAt: newProfile.updatedAt,
+      activeProfileId: hydratedNewProfile.id,
+      profiles: propagated,
+      updatedAt: hydratedNewProfile.updatedAt,
     };
 
+    clearUndoStack();
     pendingImmediateSyncRef.current = true;
-    persistProfileStoreLocal(nextStore, fresh);
-    setGameState(fresh);
+    persistProfileStoreLocal(nextStore, hydratedNewProfile.gameState);
+    setGameState(hydratedNewProfile.gameState);
     setSelectedDmCharId(null);
     setAccountModalId(null);
     setActiveStoryId(null);
     setActiveTab('feed');
     pushToast(
       'Profile Created',
-      `${newProfile.name} is active and backed up alongside your saved profiles.`,
+      `${hydratedNewProfile.name} is active with shared Universe NPC avatars & saved photos.`,
       'positive',
     );
   };
@@ -1220,6 +1354,7 @@ export default function StatusPulseApp() {
     const switchedStore = switchProfileInStore(currentStore, profileId, nowIso);
     const migratedRun = migrateSavedRun(target.gameState);
 
+    clearUndoStack();
     pendingImmediateSyncRef.current = true;
     persistProfileStoreLocal(switchedStore, migratedRun);
     setGameState(migratedRun);
@@ -1261,6 +1396,7 @@ export default function StatusPulseApp() {
     persistProfileStoreLocal(nextStore, nextActiveRun);
 
     if (wasActive) {
+      clearUndoStack();
       setSelectedDmCharId(null);
       setAccountModalId(null);
       setActiveStoryId(null);
@@ -1315,6 +1451,33 @@ export default function StatusPulseApp() {
     lastPlayerActionAtRef.current = new Date().toISOString();
     recentPlayerActionsRef.current = [summary, ...recentPlayerActionsRef.current].slice(0, 12);
   }, []);
+
+  const handleDeletePost = useCallback(
+    (postId: string) => {
+      const current = gameStateRef.current;
+      if (!current) return;
+      const targetPost = current.posts.find((p) => p.id === postId);
+      if (!targetPost) return;
+
+      pushUndoSnapshot('Delete Post', current);
+      pendingImmediateSyncRef.current = true;
+      hasDirtyLocalChangesRef.current = true;
+      const nowIso = new Date().toISOString();
+      setGameState((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          posts: prev.posts.filter((p) => p.id !== postId),
+          updatedAt: nowIso,
+        };
+      });
+      pushToast('Post Deleted', 'Post removed from the timeline.', 'neutral', {
+        label: 'Undo',
+        onAction: handleUndoMove,
+      });
+    },
+    [handleUndoMove, pushToast, pushUndoSnapshot],
+  );
 
   // Publish Feed Post -> calls /api/ai/post-reactions (supports posting as Player OR anonymously as Gossip Girl)
   const handlePublishPost = async (
@@ -1424,6 +1587,7 @@ export default function StatusPulseApp() {
             }
           : null;
 
+    pushUndoSnapshot(effectiveAsGossipGirl ? 'Gossip Girl Blast' : 'Publish Post');
     pendingImmediateSyncRef.current = true;
     setGameState((prev) => {
       if (!prev) return prev;
@@ -1549,6 +1713,7 @@ export default function StatusPulseApp() {
             ? prev.player.followers
             : prev.player.followers + followerDelta,
           reputation: clampReputation(prev.player.reputation + (data.repDelta || 1)),
+          galleryPhotos: prependPlayerGalleryPhoto(prev.player.galleryPhotos, image),
         },
         characters: nextCharacters,
         posts: nextPosts,
@@ -1651,6 +1816,7 @@ export default function StatusPulseApp() {
   // Finalizing Activity updates Reputation & Unified Friendship (+/-3% max), records thoughts & Activity History, and leaks ONLY through Anonymous News Accounts
   const handleFinalizeActivity = (draft: ActivityDraft) => {
     recordPlayerAction(`Activity (${draft.timeSetting}): ${draft.summary.slice(0, 100)}`);
+    pushUndoSnapshot(`Activity (${draft.timeSetting})`);
     pendingImmediateSyncRef.current = true;
     setGameState((prev) => {
       if (!prev) return prev;
@@ -1814,6 +1980,7 @@ export default function StatusPulseApp() {
       `Commented${replyToHandle ? ` to ${replyToHandle}` : ''}${image ? ' [with photo]' : ''}: "${text.slice(0, 90)}"`,
     );
 
+    pushUndoSnapshot('Comment Reply');
     pendingImmediateSyncRef.current = true;
     setGameState((prev) => {
       if (!prev) return prev;
@@ -1836,7 +2003,17 @@ export default function StatusPulseApp() {
           ],
         };
       });
-      return applyQuestAction({ ...prev, posts }, 'reply');
+      return applyQuestAction(
+        {
+          ...prev,
+          player: {
+            ...prev.player,
+            galleryPhotos: prependPlayerGalleryPhoto(prev.player.galleryPhotos, image),
+          },
+          posts,
+        },
+        'reply',
+      );
     });
 
     if (!targetPost || !localPlayer || !localChars) return;
@@ -1965,6 +2142,7 @@ export default function StatusPulseApp() {
 
   const handleShareStory = (image: string, caption: string) => {
     recordPlayerAction(`Shared story: "${caption.slice(0, 80)}"`);
+    pushUndoSnapshot('Share Story');
     pendingImmediateSyncRef.current = true;
     setGameState((prev) => {
       if (!prev) return prev;
@@ -2006,7 +2184,15 @@ export default function StatusPulseApp() {
         : prev.posts;
 
       return applyQuestAction(
-        { ...prev, stories: [newStory, ...prev.stories], posts: nextPosts },
+        {
+          ...prev,
+          player: {
+            ...prev.player,
+            galleryPhotos: prependPlayerGalleryPhoto(prev.player.galleryPhotos, image),
+          },
+          stories: [newStory, ...prev.stories],
+          posts: nextPosts,
+        },
         'story',
       );
     });
@@ -2070,6 +2256,7 @@ export default function StatusPulseApp() {
     );
 
     // Optimistically add player's message and add contact if not yet in dmThreads
+    pushUndoSnapshot(`DM to ${recipient.name}`);
     pendingImmediateSyncRef.current = true;
     setGameState((prev) => {
       if (!prev) return prev;
@@ -2084,7 +2271,17 @@ export default function StatusPulseApp() {
             { characterId, unreadCount: 0, messages: [playerMsg] },
             ...prev.dmThreads,
           ];
-      return applyQuestAction({ ...prev, dmThreads }, 'dm');
+      return applyQuestAction(
+        {
+          ...prev,
+          player: {
+            ...prev.player,
+            galleryPhotos: prependPlayerGalleryPhoto(prev.player.galleryPhotos, image),
+          },
+          dmThreads,
+        },
+        'dm',
+      );
     });
 
     const currentAct = gameState.acts.find((a) => a.actNumber === gameState.currentActNumber);
@@ -2320,6 +2517,7 @@ export default function StatusPulseApp() {
             Boolean(item),
         );
 
+      pushUndoSnapshot('Live Pulse');
       setGameState((prev) => {
         if (!prev) return prev;
         const updatedExisting = prev.posts.map((post, idx) => {
@@ -2526,6 +2724,7 @@ export default function StatusPulseApp() {
           Boolean(item),
         );
 
+      pushUndoSnapshot(`Advance to Day ${nextDay}`);
       setGameState((prev) => {
         if (!prev) return prev;
         let nextThreads = [...prev.dmThreads];
@@ -2702,6 +2901,7 @@ export default function StatusPulseApp() {
   );
 
   const handleUpdateCharacter = (updated: Character) => {
+    pushUndoSnapshot(`Edit ${updated.name}`);
     pendingImmediateSyncRef.current = true;
     hasDirtyLocalChangesRef.current = true;
     const nowIso = new Date().toISOString();
@@ -2727,6 +2927,7 @@ export default function StatusPulseApp() {
     if (!target) return;
     const willBlock = !target.isBlocked;
 
+    pushUndoSnapshot(`${willBlock ? 'Block' : 'Unblock'} ${target.name}`);
     pendingImmediateSyncRef.current = true;
     hasDirtyLocalChangesRef.current = true;
     const nowIso = new Date().toISOString();
@@ -2759,6 +2960,7 @@ export default function StatusPulseApp() {
     const target = gameState?.characters.find((c) => c.id === characterId);
     if (!target) return;
 
+    pushUndoSnapshot(`Delete ${target.name}`);
     pendingImmediateSyncRef.current = true;
     hasDirtyLocalChangesRef.current = true;
     const nowIso = new Date().toISOString();
@@ -2784,10 +2986,15 @@ export default function StatusPulseApp() {
       'Character Deleted',
       `${target.name} was removed from ${activeUniverse.name}.`,
       'warning',
+      {
+        label: 'Undo',
+        onAction: handleUndoMove,
+      },
     );
   };
 
   const handleAddCharacter = (newChar: Character) => {
+    pushUndoSnapshot(`Add ${newChar.name}`);
     pendingImmediateSyncRef.current = true;
     hasDirtyLocalChangesRef.current = true;
     const nowIso = new Date().toISOString();
@@ -2954,7 +3161,7 @@ export default function StatusPulseApp() {
   const newsWires = gameState.characters.filter((c) => c.isNewsAccount && !c.isBlocked);
 
   return (
-    <div className="min-h-screen bg-black pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-8 text-zinc-50 selection:bg-sky-500/30 selection:text-sky-200">
+    <div className="flex h-dvh lg:h-auto lg:min-h-dvh w-full max-w-[100vw] flex-col overflow-hidden lg:overflow-visible bg-black text-zinc-50 selection:bg-sky-500/30 selection:text-sky-200">
       <TopNav
         activeTab={activeTab}
         onSelectTab={setActiveTab}
@@ -2975,13 +3182,16 @@ export default function StatusPulseApp() {
         onSyncNow={handleManualSyncNow}
         onReconnectDrive={handleSignInGoogle}
         onSignOutGoogle={handleSignOutGoogle}
+        canUndo={undoInfo.count > 0}
+        undoLabel={undoInfo.lastLabel}
+        onUndoMove={handleUndoMove}
       />
 
       {/* Toast Stack */}
       {toasts.length > 0 && (
         <div
           aria-live="polite"
-          className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] left-3 right-3 sm:left-auto sm:right-4 z-50 flex sm:w-full sm:max-w-sm flex-col gap-2 lg:bottom-5"
+          className="fixed bottom-[calc(4.25rem+env(safe-area-inset-bottom))] left-3 right-3 sm:left-auto sm:right-4 z-50 flex sm:w-full sm:max-w-sm flex-col gap-2 lg:bottom-5"
         >
           {toasts.map((t) => (
             <div
@@ -3010,446 +3220,470 @@ export default function StatusPulseApp() {
         </div>
       )}
 
-      <main className="mx-auto max-w-7xl px-2.5 py-3 sm:px-6 sm:py-5">
-        {activeTab === 'feed' && (
-          <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-12 items-start">
-            {/* Left Sidebar: X / Instagram Web Profile Dock + Active Story Act Quests */}
-            <aside className="hidden lg:block lg:col-span-3 lg:sticky lg:top-20 space-y-4">
-              <div className="overflow-hidden rounded-2xl border border-white/[0.1] bg-[#09090B]">
-                <div className="h-14 bg-gradient-to-r from-sky-500/30 via-fuchsia-500/25 to-amber-500/20" />
-                <div className="px-5 pb-5">
-                  <div className="-mt-7 flex items-end justify-between">
+      {/* Locked inner scroll container on mobile (iPhone 13 Pro 390x844) so the outer page frame never wobbles or shifts */}
+      <div className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden overscroll-y-contain [-webkit-overflow-scrolling:touch] pb-[calc(58px+env(safe-area-inset-bottom))] lg:overflow-visible lg:pb-8">
+        <main className="mx-auto w-full max-w-7xl overflow-x-hidden px-0 py-0 sm:px-6 sm:py-5">
+          {activeTab === 'feed' && (
+            <div className="grid w-full max-w-full grid-cols-1 gap-0 sm:gap-6 lg:grid-cols-12 items-start">
+              {/* Left Sidebar: X / Instagram Web Profile Dock + Active Story Act Quests */}
+              <aside className="hidden lg:block lg:col-span-3 lg:sticky lg:top-20 space-y-4 min-w-0">
+                <div className="overflow-hidden rounded-2xl border border-white/[0.1] bg-[#09090B]">
+                  <div className="h-14 bg-gradient-to-r from-sky-500/30 via-fuchsia-500/25 to-amber-500/20" />
+                  <div className="px-5 pb-5">
+                    <div className="-mt-7 flex items-end justify-between">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenAccount(gameState.player.id)}
+                        className="inline-flex rounded-full bg-gradient-to-tr from-amber-400 via-rose-500 to-fuchsia-600 p-[2px] transition-transform hover:scale-105"
+                      >
+                        <span className="rounded-full bg-black p-[2px]">
+                          <AvatarImage
+                            src={gameState.player.avatar}
+                            name={gameState.player.name}
+                            sizeClass="h-12 w-12"
+                          />
+                        </span>
+                      </button>
+                      <span className="rounded-full border border-white/[0.12] bg-zinc-900 px-2.5 py-0.5 text-[11px] font-bold text-zinc-300 tabular-nums">
+                        Day {gameState.dayNumber}
+                      </span>
+                    </div>
+
                     <button
                       type="button"
                       onClick={() => handleOpenAccount(gameState.player.id)}
-                      className="inline-flex rounded-full bg-gradient-to-tr from-amber-400 via-rose-500 to-fuchsia-600 p-[2px] transition-transform hover:scale-105"
+                      className="group mt-2.5 block w-full text-left"
                     >
-                      <span className="rounded-full bg-black p-[2px]">
-                        <AvatarImage
-                          src={gameState.player.avatar}
-                          name={gameState.player.name}
-                          sizeClass="h-12 w-12"
+                      <p className="flex items-center gap-1 text-[15px] font-extrabold text-white group-hover:underline">
+                        <span className="truncate">{gameState.player.name}</span>
+                        <BadgeCheck className="h-4 w-4 shrink-0 fill-[#1D9BF0] text-black" />
+                      </p>
+                      <p className="truncate text-xs text-zinc-500">{gameState.player.handle}</p>
+                    </button>
+
+                    <p className="mt-2.5 text-xs leading-relaxed text-zinc-300">
+                      {gameState.player.bio}
+                    </p>
+
+                    <div className="mt-4 grid grid-cols-2 gap-3 border-t border-white/[0.08] pt-3.5">
+                      <div>
+                        <p className="text-base font-extrabold text-white tabular-nums">
+                          {formatCompactNumber(gameState.player.followers)}
+                        </p>
+                        <p className="text-[11px] text-zinc-500">Followers</p>
+                      </div>
+                      <div>
+                        <p className="text-base font-extrabold text-sky-400 tabular-nums">
+                          {gameState.player.reputation} / {STANDARD_REPUTATION_TARGET}
+                        </p>
+                        <p className="text-[11px] text-zinc-500">
+                          Reputation (Standard {STANDARD_REPUTATION_TARGET}+)
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Sleek Reputation Progress Bar */}
+                    <div className="mt-3">
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-[#1D9BF0] via-fuchsia-500 to-rose-500 transition-all"
+                          style={{ width: `${Math.max(4, Math.min(100, gameState.player.reputation))}%` }}
                         />
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setProfileSwitcherOpen(true)}
+                      className="mt-4 flex w-full items-center justify-between gap-2 rounded-full border border-white/[0.1] bg-zinc-900/90 px-3.5 py-2 text-xs font-semibold text-zinc-300 transition-colors hover:border-sky-400/60 hover:bg-zinc-800 hover:text-white"
+                    >
+                      <span className="flex items-center gap-1.5 truncate">
+                        <ArrowRightLeft className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+                        <span className="truncate">
+                          {effectiveProfileStore.profiles.find(
+                            (p) => p.id === effectiveProfileStore.activeProfileId,
+                          )?.name ?? gameState.player.name}
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-[11px] font-bold text-sky-400 tabular-nums">
+                        Switch ({effectiveProfileStore.profiles.length})
                       </span>
                     </button>
-                    <span className="rounded-full border border-white/[0.12] bg-zinc-900 px-2.5 py-0.5 text-[11px] font-bold text-zinc-300 tabular-nums">
-                      Day {gameState.dayNumber}
-                    </span>
                   </div>
+                </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleOpenAccount(gameState.player.id)}
-                    className="group mt-2.5 block w-full text-left"
-                  >
-                    <p className="flex items-center gap-1 text-[15px] font-extrabold text-white group-hover:underline">
-                      <span className="truncate">{gameState.player.name}</span>
-                      <BadgeCheck className="h-4 w-4 shrink-0 fill-[#1D9BF0] text-black" />
+                {/* Active Act Tracker */}
+                {gameState.gameMode === 'goal' && currentAct && (
+                  <div className="rounded-2xl border border-white/[0.1] bg-[#09090B] p-5 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="rounded-full bg-sky-500/15 px-2.5 py-0.5 text-[11px] font-bold text-sky-400 tabular-nums">
+                        Act {currentAct.actNumber} / {gameState.acts.length}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('story')}
+                        className="text-xs font-semibold text-zinc-300 hover:text-white hover:underline"
+                      >
+                        Open Arc
+                      </button>
+                    </div>
+                    <h2 className="text-sm font-extrabold text-white">{currentAct.title}</h2>
+                    <p className="text-xs leading-relaxed text-zinc-400 line-clamp-3">
+                      {currentAct.summary}
                     </p>
-                    <p className="truncate text-xs text-zinc-500">{gameState.player.handle}</p>
-                  </button>
-
-                  <p className="mt-2.5 text-xs leading-relaxed text-zinc-300">
-                    {gameState.player.bio}
-                  </p>
-
-                  <div className="mt-4 grid grid-cols-2 gap-3 border-t border-white/[0.08] pt-3.5">
-                    <div>
-                      <p className="text-base font-extrabold text-white tabular-nums">
-                        {formatCompactNumber(gameState.player.followers)}
-                      </p>
-                      <p className="text-[11px] text-zinc-500">Followers</p>
-                    </div>
-                    <div>
-                      <p className="text-base font-extrabold text-sky-400 tabular-nums">
-                        {gameState.player.reputation} / {STANDARD_REPUTATION_TARGET}
-                      </p>
-                      <p className="text-[11px] text-zinc-500">
-                        Reputation (Standard {STANDARD_REPUTATION_TARGET}+)
-                      </p>
-                    </div>
+                    <ul className="space-y-2 border-t border-white/[0.08] pt-3">
+                      {currentAct.quests.map((q) => (
+                        <li key={q.id} className="flex items-center justify-between gap-2 text-xs">
+                          <span className="flex items-center gap-1.5 min-w-0">
+                            {q.completed ? (
+                              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                            ) : (
+                              <Circle className="h-3.5 w-3.5 shrink-0 text-zinc-600" />
+                            )}
+                            <span
+                              className={`truncate ${
+                                q.completed ? 'text-zinc-500 line-through' : 'text-zinc-200'
+                              }`}
+                            >
+                              {q.label}
+                            </span>
+                          </span>
+                          <span className="font-semibold text-zinc-400 tabular-nums shrink-0">
+                            {q.currentCount}/{q.targetCount}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
+                )}
+              </aside>
 
-                  {/* Sleek Reputation Progress Bar */}
-                  <div className="mt-3">
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-[#1D9BF0] via-fuchsia-500 to-rose-500 transition-all"
-                        style={{ width: `${Math.max(4, Math.min(100, gameState.player.reputation))}%` }}
+              {/* Center Timeline Column (Flush Edge-to-Edge on iPhone 13 Pro 390px) */}
+              <div className="min-w-0 w-full max-w-full lg:col-span-6 overflow-hidden rounded-none border-0 sm:rounded-2xl sm:border sm:border-white/[0.1] bg-black">
+                {/* Compact Mobile Player Stats & Act Strip (shown below lg where sidebars hide) */}
+                <div className="border-b border-white/[0.1] bg-[#09090B] px-3.5 py-3 lg:hidden space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenAccount(gameState.player.id)}
+                      className="flex min-w-0 items-center gap-2.5 text-left"
+                    >
+                      <AvatarImage
+                        src={gameState.player.avatar}
+                        name={gameState.player.name}
+                        sizeClass="h-10 w-10 ring-1 ring-white/[0.2] shrink-0"
                       />
+                      <div className="min-w-0">
+                        <p className="flex items-center gap-1 truncate text-sm font-bold text-white">
+                          <span className="truncate">{gameState.player.name}</span>
+                          <BadgeCheck className="h-3.5 w-3.5 shrink-0 fill-[#1D9BF0] text-black" />
+                        </p>
+                        <p className="truncate text-[11px] text-zinc-400">
+                          {gameState.player.handle} · Day {gameState.dayNumber}
+                        </p>
+                      </div>
+                    </button>
+
+                    <div className="flex items-center gap-3 shrink-0 text-right tabular-nums">
+                      <div>
+                        <p className="text-sm font-bold text-white">
+                          {formatCompactNumber(gameState.player.followers)}
+                        </p>
+                        <p className="text-[10px] text-zinc-500">Followers</p>
+                      </div>
+                      <div>
+                        <p className="text-sm font-bold text-sky-400">
+                          {gameState.player.reputation} / {STANDARD_REPUTATION_TARGET}
+                        </p>
+                        <p className="text-[10px] text-zinc-500">Rep (100+)</p>
+                      </div>
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setProfileSwitcherOpen(true)}
-                    className="mt-4 flex w-full items-center justify-between gap-2 rounded-full border border-white/[0.1] bg-zinc-900/90 px-3.5 py-2 text-xs font-semibold text-zinc-300 transition-colors hover:border-sky-400/60 hover:bg-zinc-800 hover:text-white"
-                  >
-                    <span className="flex items-center gap-1.5 truncate">
-                      <ArrowRightLeft className="h-3.5 w-3.5 shrink-0 text-sky-400" />
-                      <span className="truncate">
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-[#1D9BF0] via-fuchsia-500 to-rose-500 transition-all"
+                      style={{ width: `${Math.max(4, Math.min(100, gameState.player.reputation))}%` }}
+                    />
+                  </div>
+
+                  {gameState.gameMode === 'goal' && currentAct && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('story')}
+                      className="flex w-full items-center justify-between gap-2 rounded-xl border border-white/[0.1] bg-zinc-900/80 px-3 py-2 text-left transition-colors hover:border-sky-400/50"
+                    >
+                      <span className="min-w-0 truncate text-xs font-semibold text-zinc-200">
+                        <span className="text-sky-400">
+                          Act {currentAct.actNumber}/{gameState.acts.length}:
+                        </span>{' '}
+                        {currentAct.title}
+                      </span>
+                      <span className="shrink-0 text-[11px] font-bold text-sky-400 tabular-nums">
+                        {currentAct.quests.filter((q) => q.completed).length}/{currentAct.quests.length} · Open Arc
+                      </span>
+                    </button>
+                  )}
+
+                  <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px]">
+                    <span className="truncate text-zinc-500">
+                      Profile:{' '}
+                      <span className="font-semibold text-zinc-200">
                         {effectiveProfileStore.profiles.find(
                           (p) => p.id === effectiveProfileStore.activeProfileId,
                         )?.name ?? gameState.player.name}
                       </span>
                     </span>
-                    <span className="shrink-0 text-[11px] font-bold text-sky-400 tabular-nums">
-                      Switch ({effectiveProfileStore.profiles.length})
-                    </span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Active Act Tracker */}
-              {gameState.gameMode === 'goal' && currentAct && (
-                <div className="rounded-2xl border border-white/[0.1] bg-[#09090B] p-5 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="rounded-full bg-sky-500/15 px-2.5 py-0.5 text-[11px] font-bold text-sky-400 tabular-nums">
-                      Act {currentAct.actNumber} / {gameState.acts.length}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('story')}
-                      className="text-xs font-semibold text-zinc-300 hover:text-white hover:underline"
-                    >
-                      Open Arc
-                    </button>
-                  </div>
-                  <h2 className="text-sm font-extrabold text-white">{currentAct.title}</h2>
-                  <p className="text-xs leading-relaxed text-zinc-400 line-clamp-3">
-                    {currentAct.summary}
-                  </p>
-                  <ul className="space-y-2 border-t border-white/[0.08] pt-3">
-                    {currentAct.quests.map((q) => (
-                      <li key={q.id} className="flex items-center justify-between gap-2 text-xs">
-                        <span className="flex items-center gap-1.5 min-w-0">
-                          {q.completed ? (
-                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                          ) : (
-                            <Circle className="h-3.5 w-3.5 shrink-0 text-zinc-600" />
-                          )}
-                          <span
-                            className={`truncate ${
-                              q.completed ? 'text-zinc-500 line-through' : 'text-zinc-200'
-                            }`}
-                          >
-                            {q.label}
-                          </span>
-                        </span>
-                        <span className="font-semibold text-zinc-400 tabular-nums shrink-0">
-                          {q.currentCount}/{q.targetCount}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </aside>
-
-            {/* Center Timeline Column (X / Instagram Web Hairline Stream) */}
-            <div className="lg:col-span-6 overflow-hidden rounded-2xl border border-white/[0.1] bg-black">
-              {/* Compact Mobile Player Stats & Act Strip (shown below lg where sidebars hide) */}
-              <div className="border-b border-white/[0.1] bg-[#09090B] p-3.5 lg:hidden space-y-2.5">
-                <div className="flex items-center justify-between gap-3">
-                  <button
-                    type="button"
-                    onClick={() => handleOpenAccount(gameState.player.id)}
-                    className="flex min-w-0 items-center gap-2.5 text-left"
-                  >
-                    <AvatarImage
-                      src={gameState.player.avatar}
-                      name={gameState.player.name}
-                      sizeClass="h-10 w-10 ring-1 ring-white/[0.2] shrink-0"
-                    />
-                    <div className="min-w-0">
-                      <p className="flex items-center gap-1 truncate text-sm font-bold text-white">
-                        <span className="truncate">{gameState.player.name}</span>
-                        <BadgeCheck className="h-3.5 w-3.5 shrink-0 fill-[#1D9BF0] text-black" />
-                      </p>
-                      <p className="truncate text-[11px] text-zinc-500">
-                        {gameState.player.handle} · Day {gameState.dayNumber}
-                      </p>
-                    </div>
-                  </button>
-
-                  <div className="flex items-center gap-3 shrink-0 text-right tabular-nums">
-                    <div>
-                      <p className="text-sm font-bold text-white">
-                        {formatCompactNumber(gameState.player.followers)}
-                      </p>
-                      <p className="text-[10px] text-zinc-500">Followers</p>
-                    </div>
-                    <div>
-                      <p className="text-sm font-bold text-sky-400">
-                        {gameState.player.reputation} / {STANDARD_REPUTATION_TARGET}
-                      </p>
-                      <p className="text-[10px] text-zinc-500">Rep (100+)</p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-[#1D9BF0] via-fuchsia-500 to-rose-500 transition-all"
-                    style={{ width: `${Math.max(4, Math.min(100, gameState.player.reputation))}%` }}
-                  />
-                </div>
-
-                {gameState.gameMode === 'goal' && currentAct && (
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('story')}
-                    className="flex w-full items-center justify-between gap-2 rounded-xl border border-white/[0.1] bg-zinc-900/80 px-3 py-2 text-left transition-colors hover:border-sky-400/50"
-                  >
-                    <span className="min-w-0 truncate text-xs font-semibold text-zinc-200">
-                      <span className="text-sky-400">
-                        Act {currentAct.actNumber}/{gameState.acts.length}:
-                      </span>{' '}
-                      {currentAct.title}
-                    </span>
-                    <span className="shrink-0 text-[11px] font-bold text-sky-400 tabular-nums">
-                      {currentAct.quests.filter((q) => q.completed).length}/{currentAct.quests.length} · Open Arc
-                    </span>
-                  </button>
-                )}
-
-                <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px]">
-                  <span className="truncate text-zinc-500">
-                    Profile:{' '}
-                    <span className="font-semibold text-zinc-200">
-                      {effectiveProfileStore.profiles.find(
-                        (p) => p.id === effectiveProfileStore.activeProfileId,
-                      )?.name ?? gameState.player.name}
-                    </span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setProfileSwitcherOpen(true)}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/[0.12] bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-sky-400 hover:border-sky-400/60 tabular-nums"
-                  >
-                    <ArrowRightLeft className="h-3 w-3" />
-                    <span>Switch ({effectiveProfileStore.profiles.length})</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Instagram Web Style Stories Strip */}
-              <StoriesBar
-                player={gameState.player}
-                stories={gameState.stories}
-                characters={gameState.characters}
-                onOpenStory={handleOpenStory}
-                onOpenShareStory={() => setShareStoryOpen(true)}
-              />
-
-              {/* X Style Inline Feed Composer */}
-              <FeedComposer
-                universeName={activeUniverse.name}
-                player={gameState.player}
-                characters={gameState.characters}
-                presets={activeUniverse.storyPresets}
-                onPublishPost={handlePublishPost}
-                onGenerateActivity={handleGenerateActivity}
-                onFinalizeActivity={handleFinalizeActivity}
-                onOpenAccount={handleOpenAccount}
-              />
-
-              {/* Flush X-style For You / Live Timeline Pulse Bar */}
-              <div className="flex items-center justify-between gap-3 border-b border-white/[0.1] bg-[#09090B] px-3.5 py-2.5 sm:px-5">
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className="h-2 w-2 rounded-full bg-[#1D9BF0]" />
-                    <p className="text-xs font-extrabold text-white">For You · Live Internet Pulse</p>
-                  </div>
-                  <p className="line-clamp-1 text-[11px] text-zinc-400">
-                    Trigger autonomous NPC posts, replies to News Wires, and banter now.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={isPulsingLive}
-                  onClick={handleSimulateLivePulse}
-                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-sky-400/40 bg-sky-500/15 px-3.5 py-1.5 text-xs font-bold text-sky-300 transition-colors hover:bg-sky-500/25 disabled:opacity-50 whitespace-nowrap shrink-0"
-                >
-                  <Zap className="h-3.5 w-3.5 text-sky-400" />
-                  <span>{isPulsingLive ? 'Simulating...' : 'Live Pulse'}</span>
-                </button>
-              </div>
-
-              {/* Continuous X / Instagram Hairline Post Stream */}
-              <div>
-                {gameState.posts.map((post) => (
-                  <FeedPostCard
-                    key={post.id}
-                    post={post}
-                    player={gameState.player}
-                    characters={gameState.characters}
-                    isReplying={replyingPostIds.includes(post.id)}
-                    onToggleLike={handleToggleLike}
-                    onReplyToPost={handleReplyToPost}
-                    onOpenAccount={handleOpenAccount}
-                  />
-                ))}
-              </div>
-            </div>
-
-            {/* Right Sidebar: X / Instagram Discovery Panel (Anonymous Wires & Cast Pulse) */}
-            <aside className="hidden lg:block lg:col-span-3 lg:sticky lg:top-20 space-y-4">
-              {newsWires.length > 0 && (
-                <div className="rounded-2xl border border-white/[0.1] bg-[#09090B] p-4 space-y-3">
-                  <div className="flex items-center gap-2 px-1">
-                    <TrendingUp className="h-4 w-4 text-rose-500" />
-                    <h2 className="text-sm font-extrabold tracking-tight text-white">Anonymous Wires</h2>
-                  </div>
-                  <div className="space-y-1">
-                    {newsWires.map((wire) => (
+                    <div className="flex items-center gap-1.5 shrink-0">
                       <button
-                        key={wire.id}
                         type="button"
-                        onClick={() => handleOpenAccount(wire.id)}
-                        className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-white/[0.04]"
+                        onClick={handleUndoMove}
+                        disabled={undoInfo.count === 0}
+                        className="inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-300 hover:bg-amber-500/25 disabled:border-white/[0.08] disabled:bg-zinc-900 disabled:text-zinc-600 disabled:opacity-50"
                       >
-                        <AvatarImage
-                          src={wire.avatar}
-                          name={wire.name}
-                          sizeClass="h-9 w-9 ring-2 ring-rose-500/60"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <p className="flex items-center gap-1 truncate text-xs font-bold text-white">
-                            <span className="truncate">{wire.name}</span>
-                            <BadgeCheck className="h-3.5 w-3.5 shrink-0 fill-amber-400 text-black" />
-                          </p>
-                          <p className="truncate text-[11px] text-zinc-500 tabular-nums">
-                            {wire.handle} · {formatCompactNumber(wire.followers)}
-                          </p>
-                        </div>
+                        <span>Undo Move</span>
                       </button>
-                    ))}
+                      <button
+                        type="button"
+                        onClick={() => setProfileSwitcherOpen(true)}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/[0.12] bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-sky-400 hover:border-sky-400/60 tabular-nums"
+                      >
+                        <ArrowRightLeft className="h-3 w-3" />
+                        <span>Switch ({effectiveProfileStore.profiles.length})</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
-              )}
 
-              <div className="rounded-2xl border border-white/[0.1] bg-[#09090B] p-4 space-y-3">
-                <div className="flex items-center justify-between px-1">
-                  <div className="flex items-center gap-2">
-                    <Users className="h-4 w-4 text-sky-400" />
-                    <h2 className="text-sm font-extrabold tracking-tight text-white">Cast Pulse</h2>
+                {/* Instagram Web Style Stories Strip */}
+                <StoriesBar
+                  player={gameState.player}
+                  stories={gameState.stories}
+                  characters={gameState.characters}
+                  onOpenStory={handleOpenStory}
+                  onOpenShareStory={() => setShareStoryOpen(true)}
+                />
+
+                {/* X Style Inline Feed Composer */}
+                <FeedComposer
+                  universeName={activeUniverse.name}
+                  player={gameState.player}
+                  characters={gameState.characters}
+                  presets={activeUniverse.storyPresets}
+                  onPublishPost={handlePublishPost}
+                  onGenerateActivity={handleGenerateActivity}
+                  onFinalizeActivity={handleFinalizeActivity}
+                  onOpenAccount={handleOpenAccount}
+                />
+
+                {/* Flush X-style For You / Live Timeline Pulse Bar */}
+                <div className="flex items-center justify-between gap-3 border-b border-white/[0.1] bg-[#09090B] px-3.5 py-2.5 sm:px-5">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="h-2 w-2 rounded-full bg-[#1D9BF0]" />
+                      <p className="text-xs font-extrabold text-white">For You · Live Internet Pulse</p>
+                    </div>
+                    <p className="line-clamp-1 text-[11px] text-zinc-400">
+                      Trigger autonomous NPC posts, replies to News Wires, and banter now.
+                    </p>
                   </div>
                   <button
                     type="button"
-                    onClick={() => setActiveTab('cast')}
-                    className="text-xs font-semibold text-sky-400 hover:underline tabular-nums"
+                    disabled={isPulsingLive}
+                    onClick={handleSimulateLivePulse}
+                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-sky-400/40 bg-sky-500/15 px-3.5 py-1.5 text-xs font-bold text-sky-300 transition-colors hover:bg-sky-500/25 disabled:opacity-50 whitespace-nowrap shrink-0"
                   >
-                    See all ({nonNewsRoster.length})
+                    <Zap className="h-3.5 w-3.5 text-sky-400" />
+                    <span>{isPulsingLive ? 'Simulating...' : 'Live Pulse'}</span>
                   </button>
                 </div>
 
-                <div className="space-y-1">
-                  {nonNewsRoster.slice(0, 8).map((char) => {
-                    const tier = getRelationshipTierInfo(char.relationshipScore);
-                    return (
-                      <button
-                        key={char.id}
-                        type="button"
-                        onClick={() => handleOpenAccount(char.id)}
-                        className="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-white/[0.04]"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
+                {/* Continuous X / Instagram Hairline Post Stream */}
+                <div>
+                  {gameState.posts.map((post) => (
+                    <FeedPostCard
+                      key={post.id}
+                      post={post}
+                      player={gameState.player}
+                      characters={gameState.characters}
+                      isReplying={replyingPostIds.includes(post.id)}
+                      onToggleLike={handleToggleLike}
+                      onReplyToPost={handleReplyToPost}
+                      onOpenAccount={handleOpenAccount}
+                      onDeletePost={handleDeletePost}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              {/* Right Sidebar: X / Instagram Discovery Panel (Anonymous Wires & Cast Pulse) */}
+              <aside className="hidden lg:block lg:col-span-3 lg:sticky lg:top-20 space-y-4">
+                {newsWires.length > 0 && (
+                  <div className="rounded-2xl border border-white/[0.1] bg-[#09090B] p-4 space-y-3">
+                    <div className="flex items-center gap-2 px-1">
+                      <TrendingUp className="h-4 w-4 text-rose-500" />
+                      <h2 className="text-sm font-extrabold tracking-tight text-white">Anonymous Wires</h2>
+                    </div>
+                    <div className="space-y-1">
+                      {newsWires.map((wire) => (
+                        <button
+                          key={wire.id}
+                          type="button"
+                          onClick={() => handleOpenAccount(wire.id)}
+                          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-white/[0.04]"
+                        >
                           <AvatarImage
-                            src={char.avatar}
-                            name={char.name}
-                            sizeClass="h-8 w-8 ring-1 ring-white/[0.15]"
+                            src={wire.avatar}
+                            name={wire.name}
+                            sizeClass="h-9 w-9 ring-2 ring-rose-500/60"
                           />
-                          <div className="min-w-0">
+                          <div className="min-w-0 flex-1">
                             <p className="flex items-center gap-1 truncate text-xs font-bold text-white">
-                              <span className="truncate">{char.name}</span>
-                              <BadgeCheck className="h-3.5 w-3.5 shrink-0 fill-[#1D9BF0] text-black" />
+                              <span className="truncate">{wire.name}</span>
+                              <BadgeCheck className="h-3.5 w-3.5 shrink-0 fill-amber-400 text-black" />
                             </p>
-                            <p className="truncate text-[11px] text-zinc-500">
-                              {getDynamicEmoji(char.specialDynamic)} {char.specialDynamic} ·{' '}
-                              🤝 {tier.tierLabel}
+                            <p className="truncate text-[11px] text-zinc-500 tabular-nums">
+                              {wire.handle} · {formatCompactNumber(wire.followers)}
                             </p>
                           </div>
-                        </div>
-                        <span className="rounded-full bg-zinc-900 px-2 py-0.5 text-[11px] font-bold text-zinc-300 tabular-nums shrink-0 border border-white/[0.08]">
-                          {tier.friendshipPercent}%
-                        </span>
-                      </button>
-                    );
-                  })}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="rounded-2xl border border-white/[0.1] bg-[#09090B] p-4 space-y-3">
+                  <div className="flex items-center justify-between px-1">
+                    <div className="flex items-center gap-2">
+                      <Users className="h-4 w-4 text-sky-400" />
+                      <h2 className="text-sm font-extrabold tracking-tight text-white">Cast Pulse</h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('cast')}
+                      className="text-xs font-semibold text-sky-400 hover:underline tabular-nums"
+                    >
+                      See all ({nonNewsRoster.length})
+                    </button>
+                  </div>
+
+                  <div className="space-y-1">
+                    {nonNewsRoster.slice(0, 8).map((char) => {
+                      const tier = getRelationshipTierInfo(char.relationshipScore);
+                      return (
+                        <button
+                          key={char.id}
+                          type="button"
+                          onClick={() => handleOpenAccount(char.id)}
+                          className="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-white/[0.04]"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <AvatarImage
+                              src={char.avatar}
+                              name={char.name}
+                              sizeClass="h-8 w-8 ring-1 ring-white/[0.15]"
+                            />
+                            <div className="min-w-0">
+                              <p className="flex items-center gap-1 truncate text-xs font-bold text-white">
+                                <span className="truncate">{char.name}</span>
+                                <BadgeCheck className="h-3.5 w-3.5 shrink-0 fill-[#1D9BF0] text-black" />
+                              </p>
+                              <p className="truncate text-[11px] text-zinc-500">
+                                {getDynamicEmoji(char.specialDynamic)} {char.specialDynamic} ·{' '}
+                                🤝 {tier.tierLabel}
+                              </p>
+                            </div>
+                          </div>
+                          <span className="rounded-full bg-zinc-900 px-2 py-0.5 text-[11px] font-bold text-zinc-300 tabular-nums shrink-0 border border-white/[0.08]">
+                            {tier.friendshipPercent}%
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-            </aside>
-          </div>
-        )}
+              </aside>
+            </div>
+          )}
 
-        {activeTab === 'dms' && (
-          <DMsView
-            player={gameState.player}
-            characters={gameState.characters}
-            threads={gameState.dmThreads}
-            selectedCharacterId={selectedDmCharId}
-            onSelectCharacter={handleSelectDmThread}
-            onAddContact={handleAddDmContact}
-            onSendDm={handleSendDm}
-            onOpenAccount={handleOpenAccount}
-            onToggleBlock={handleToggleBlockCharacter}
-          />
-        )}
+          {activeTab === 'dms' && (
+            <div className="px-2 py-2.5 sm:px-0 sm:py-0">
+              <DMsView
+                player={gameState.player}
+                characters={gameState.characters}
+                threads={gameState.dmThreads}
+                selectedCharacterId={selectedDmCharId}
+                onSelectCharacter={handleSelectDmThread}
+                onAddContact={handleAddDmContact}
+                onSendDm={handleSendDm}
+                onOpenAccount={handleOpenAccount}
+                onToggleBlock={handleToggleBlockCharacter}
+              />
+            </div>
+          )}
 
-        {activeTab === 'activities' && (
-          <ActivitiesHistoryView
-            activities={gameState.activityHistory}
-            characters={gameState.characters}
-            onOpenAccount={handleOpenAccount}
-            onGoToFeedComposer={() => setActiveTab('feed')}
-          />
-        )}
+          {activeTab === 'activities' && (
+            <div className="px-2 py-2.5 sm:px-0 sm:py-0">
+              <ActivitiesHistoryView
+                activities={gameState.activityHistory}
+                characters={gameState.characters}
+                onOpenAccount={handleOpenAccount}
+                onGoToFeedComposer={() => setActiveTab('feed')}
+              />
+            </div>
+          )}
 
-        {activeTab === 'alerts' && (
-          <NotificationsView
-            notifications={gameState.notifications}
-            characters={gameState.characters}
-            onMarkAllRead={handleMarkAllNotificationsRead}
-            onSelectNotification={handleSelectNotification}
-          />
-        )}
+          {activeTab === 'alerts' && (
+            <div className="px-2 py-2.5 sm:px-0 sm:py-0">
+              <NotificationsView
+                notifications={gameState.notifications}
+                characters={gameState.characters}
+                onMarkAllRead={handleMarkAllNotificationsRead}
+                onSelectNotification={handleSelectNotification}
+              />
+            </div>
+          )}
 
-        {activeTab === 'story' && (
-          <StoryArcView
-            universeName={activeUniverse.name}
-            gameMode={gameState.gameMode}
-            acts={gameState.acts}
-            currentActNumber={gameState.currentActNumber}
-            storyCompleted={gameState.storyCompleted}
-            codexEntries={activeUniverse.codexEntries}
-            onSwitchMode={(mode) =>
-              setGameState((prev) => (prev ? { ...prev, gameMode: mode } : prev))
-            }
-            onGoToFeed={() => setActiveTab('feed')}
-          />
-        )}
+          {activeTab === 'story' && (
+            <div className="px-2 py-2.5 sm:px-0 sm:py-0">
+              <StoryArcView
+                universeName={activeUniverse.name}
+                gameMode={gameState.gameMode}
+                acts={gameState.acts}
+                currentActNumber={gameState.currentActNumber}
+                storyCompleted={gameState.storyCompleted}
+                codexEntries={activeUniverse.codexEntries}
+                onSwitchMode={(mode) =>
+                  setGameState((prev) => (prev ? { ...prev, gameMode: mode } : prev))
+                }
+                onGoToFeed={() => setActiveTab('feed')}
+              />
+            </div>
+          )}
 
-        {activeTab === 'cast' && (
-          <CastManager
-            player={gameState.player}
-            characters={gameState.characters}
-            gameMode={gameState.gameMode}
-            universeName={activeUniverse.name}
-            onOpenAccount={handleOpenAccount}
-            onOpenNewCharacter={() => setCharCreatorOpen(true)}
-            onSwitchGameMode={(mode) =>
-              setGameState((prev) => (prev ? { ...prev, gameMode: mode } : prev))
-            }
-            onReturnToStart={() => {
-              setSavedRun(gameState);
-              setGameState(null);
-            }}
-            profilesCount={effectiveProfileStore.profiles.length}
-            onOpenProfiles={() => setProfileSwitcherOpen(true)}
-          />
-        )}
-      </main>
+          {activeTab === 'cast' && (
+            <div className="px-2 py-2.5 sm:px-0 sm:py-0">
+              <CastManager
+                player={gameState.player}
+                characters={gameState.characters}
+                gameMode={gameState.gameMode}
+                universeName={activeUniverse.name}
+                onOpenAccount={handleOpenAccount}
+                onOpenNewCharacter={() => setCharCreatorOpen(true)}
+                onSwitchGameMode={(mode) =>
+                  setGameState((prev) => (prev ? { ...prev, gameMode: mode } : prev))
+                }
+                onReturnToStart={() => {
+                  setSavedRun(gameState);
+                  setGameState(null);
+                }}
+                profilesCount={effectiveProfileStore.profiles.length}
+                onOpenProfiles={() => setProfileSwitcherOpen(true)}
+              />
+            </div>
+          )}
+        </main>
+      </div>
 
       {/* Modals */}
       {accountModalCharacter && (
