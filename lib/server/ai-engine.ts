@@ -6,6 +6,7 @@ import {
   parseActivitySegments,
   pickNpcForAutonomousDm,
   relationshipScoreToPercent,
+  sanitizeAiCommentText,
 } from '../game-rules';
 import type { ActivitySegment, Character, FeedComment } from '../types';
 import { fetchSingleInternetPhoto } from './pinterest-photos';
@@ -94,24 +95,25 @@ async function generateJsonWithFallback<T>(params: {
 }
 
 const INTERNET_VOICE_RULE =
-  'Write in 100% natural English like real people on the real internet (Twitter/X, TikTok, Instagram): authentic slang, quick ratio replies, sarcasm, inside jokes, stan energy, callouts, and organic back-and-forth debates—never stiff robotic paragraphs.';
+  'Write in 100% natural English like real people on the real internet (Twitter/X, TikTok, Instagram): authentic slang, quick ratio replies, sarcasm, inside jokes, stan energy, callouts, and organic back-and-forth debates—never stiff robotic paragraphs. Every comment "text" MUST be a real natural-language comment (never a bare number, index, or placeholder like "0" or "3").';
 
 function buildUniverseLoreRules(universeName: string, currentActTitle?: string): string {
-  const universalRapportRule = `UNIVERSAL SOCIAL STANDING & RAPPORT RULE:
-- Across the story and between all characters, EVERYONE wants to get along with the player, stay in her good graces, and win her favor or friendship! Even sharp-tongued characters are drawn to her charisma and status.`;
+  const universalRapportRule = `NATURAL CHARACTER BEHAVIOR & INTEREST RULE:
+- Characters MUST behave naturally and stay true to their own distinct personalities, pride, moods, humor, and boundaries—NEVER make characters fawn, grovel, worship, or completely fold to the player.
+- Instead, keep them authentic, sharp, and grounded while showing natural curiosity and genuine interest in the player (bantering, asking questions, noticing what she does, teasing or warming up organically over time).`;
 
   if (!/harry potter/i.test(universeName)) {
     return universalRapportRule;
   }
   const lateReveal =
     currentActTitle && /Act (2[2-9]|30)\b/i.test(currentActTitle)
-      ? 'Late-story awakening has begun: rumors of her ancient wandless Boiohaemum power are circulating alongside her pure-blood prestige.'
-      : 'To every classmate at Hogwarts, Blair Waldorf wields her wand with effortless elegance while quietly investigating her mother\'s disappearance.';
+      ? 'Late-story awakening has begun: rumors of her ancient wandless Boiohaemum power are circulating alongside her pure-blood heritage.'
+      : 'To every classmate at Hogwarts, Blair Waldorf wields her wand naturally while quietly investigating her mother\'s disappearance.';
 
   return `${universalRapportRule}
 HOGWARTS PLATFORM & HOUSE OF WALDORF LORE RULES:
-- PROTAGONIST STATUS (PURE-BLOOD HEIRESS BLAIR WALDORF): The protagonist is Blair Waldorf (@blairwaldorf), an elite Pure-Blood Heiress whose surname "Waldorf" goes deep into ancient wizarding history (predating the Ministry itself).
-- DRACO MALFOY & ALL SLYTHERINS RECOGNIZE HER STATUS: Draco Malfoy, Pansy Parkinson, Blaise Zabini, Theodore Nott, Daphne & Astoria Greengrass, Crabbe, Goyle, Montague, Pucey, Warrington, Millicent, and every Slytherin are acutely aware of Blair Waldorf's ancient pure-blood heiress status and deep Waldorf family history. They treat her as true wizarding royalty with respect, admiration, deference, and social ambition—everyone wants to get along with her and be in her inner circle!
+- PROTAGONIST BACKGROUND (PURE-BLOOD HEIRESS BLAIR WALDORF): The protagonist is Blair Waldorf (@blairwaldorf), a Pure-Blood Heiress whose surname "Waldorf" goes deep into ancient wizarding history.
+- NATURAL SLYTHERIN RECOGNITION (NOT SUBSERVIENCE): Draco Malfoy, Pansy Parkinson, Blaise Zabini, Theodore Nott, Daphne & Astoria Greengrass, Crabbe, Goyle, and other Slytherins are aware of Blair Waldorf's pure-blood heritage and deep Waldorf family history, so they take her seriously as a peer of real standing and show genuine interest in her—while remaining completely natural and in-character (Draco keeps his dry wit, pride, and composure; Pansy keeps her sharp social edge; Blaise stays cool and observant; nobody grovels or bows).
 - STUDENTS-ONLY PLATFORM: This platform is strictly for Hogwarts students and student-run school newspapers. Non-students (professors like Snape, Umbridge, McGonagall, Dumbledore, Lupin, Voldemort) NEVER have accounts, never post, and never DM—students may talk ABOUT professors, classes, homework, and campus life!
 - ${lateReveal}`;
 }
@@ -203,8 +205,14 @@ export async function generatePostReactions(input: {
           type: Type.OBJECT,
           properties: {
             authorId: { type: Type.STRING },
-            text: { type: Type.STRING },
-            replyToIndex: { type: Type.INTEGER },
+            text: {
+              type: Type.STRING,
+              description: 'Natural English comment text (full reaction sentence, never a bare number or index).',
+            },
+            replyToIndex: {
+              type: Type.INTEGER,
+              description: 'Optional 0-based index of an earlier comment being replied to. Never put this integer in text.',
+            },
           },
           required: ['authorId', 'text'],
         },
@@ -243,8 +251,14 @@ export async function generatePostReactions(input: {
           type: Type.OBJECT,
           properties: {
             authorId: { type: Type.STRING },
-            text: { type: Type.STRING },
-            replyToIndex: { type: Type.INTEGER },
+            text: {
+              type: Type.STRING,
+              description: 'Natural English reaction text (never a bare number or index).',
+            },
+            replyToIndex: {
+              type: Type.INTEGER,
+              description: 'Optional 0-based index of an earlier comment being replied to. Never put this integer in text.',
+            },
           },
           required: ['authorId', 'text'],
         },
@@ -327,11 +341,13 @@ ${dmCandidate ? `6. Also write proactiveDmText: a quick 1-2 sentence DM from ${d
       const replyAuthor = replyTarget
         ? activeChars.find((c) => c.id === replyTarget.authorId)
         : undefined;
+      const cleanText = sanitizeAiCommentText(raw.text, replyAuthor?.handle);
+      if (!cleanText) continue;
 
       built.push({
         id: `${prefix}-${Date.now()}-${i}`,
         authorId,
-        text: raw.text,
+        text: cleanText,
         timestamp: 'Just now',
         replyToCommentId: replyTarget?.id,
         replyToHandle: replyAuthor?.handle,
@@ -712,10 +728,12 @@ Produce:
     const replyAuthor = replyTarget
       ? activeAttendees.find((c) => c.id === replyTarget.authorId)
       : undefined;
+    const cleanText = sanitizeAiCommentText(r.text, replyAuthor?.handle);
+    if (!cleanText) continue;
     leakComments.push({
       id: `act-leak-cmt-${Date.now()}-${i}`,
       authorId,
-      text: r.text,
+      text: cleanText,
       timestamp: 'Just now',
       replyToCommentId: replyTarget?.id,
       replyToHandle: replyAuthor?.handle,
@@ -919,13 +937,21 @@ Instructions:
       image: postImages[idx],
       isLeak: Boolean(p.isLeak),
       leakHeadline: p.leakHeadline,
-      comments: (p.comments ?? []).map((c, cIdx) => ({
-        authorId: validIds.has(c.authorId)
-          ? c.authorId
-          : npcs[cIdx % Math.max(1, npcs.length)]?.id ?? fallbackNpc,
-        text: c.text,
-        replyToIndex: c.replyToIndex,
-      })),
+      comments: (p.comments ?? [])
+        .map((c, cIdx) => {
+          const cleanText = sanitizeAiCommentText(c.text);
+          if (!cleanText) return null;
+          return {
+            authorId: validIds.has(c.authorId)
+              ? c.authorId
+              : npcs[cIdx % Math.max(1, npcs.length)]?.id ?? fallbackNpc,
+            text: cleanText,
+            replyToIndex: c.replyToIndex,
+          };
+        })
+        .filter((c): c is { authorId: string; text: string; replyToIndex: number | undefined } =>
+          Boolean(c),
+        ),
     })),
     story: {
       authorId: storyAuthor,
@@ -1128,22 +1154,36 @@ ${dmCandidate ? `4. Generate 1 proactive unpromptedDm from ${dmCandidate.id} (${
       image: resolvedImages[idx],
       isLeak: Boolean(p.isLeak),
       leakHeadline: p.leakHeadline,
-      comments: (p.comments ?? []).map((c, cIdx) => ({
-        authorId: validIds.has(c.authorId)
-          ? c.authorId
-          : npcs[cIdx % Math.max(1, npcs.length)]?.id ?? fallbackNpc,
-        text: c.text,
-        replyToIndex: c.replyToIndex,
-      })),
+      comments: (p.comments ?? [])
+        .map((c, cIdx) => {
+          const cleanText = sanitizeAiCommentText(c.text);
+          if (!cleanText) return null;
+          return {
+            authorId: validIds.has(c.authorId)
+              ? c.authorId
+              : npcs[cIdx % Math.max(1, npcs.length)]?.id ?? fallbackNpc,
+            text: cleanText,
+            replyToIndex: c.replyToIndex,
+          };
+        })
+        .filter((c): c is { authorId: string; text: string; replyToIndex: number | undefined } =>
+          Boolean(c),
+        ),
     })),
     story: resolvedStory,
-    reactionsToExistingPosts: (res.reactionsToExistingPosts ?? []).map((r, idx) => ({
-      postIndex: Math.max(0, r.postIndex || 0),
-      authorId: validIds.has(r.authorId)
-        ? r.authorId
-        : npcs[idx % Math.max(1, npcs.length)]?.id ?? fallbackNpc,
-      text: r.text,
-    })),
+    reactionsToExistingPosts: (res.reactionsToExistingPosts ?? [])
+      .map((r, idx) => {
+        const cleanText = sanitizeAiCommentText(r.text);
+        if (!cleanText) return null;
+        return {
+          postIndex: Math.max(0, r.postIndex || 0),
+          authorId: validIds.has(r.authorId)
+            ? r.authorId
+            : npcs[idx % Math.max(1, npcs.length)]?.id ?? fallbackNpc,
+          text: cleanText,
+        };
+      })
+      .filter((r): r is { postIndex: number; authorId: string; text: string } => Boolean(r)),
     unpromptedDms: (res.unpromptedDms ?? [])
       .filter((d) => validIds.has(d.characterId) && !news.some((n) => n.id === d.characterId))
       .map((d) => ({ characterId: d.characterId, text: d.text })),
@@ -1471,14 +1511,17 @@ Generate 2-4 active NPC replies reacting directly to ${input.player.name}'s comm
     const replyAuthor = replyTarget
       ? activeChars.find((c) => c.id === replyTarget.authorId)
       : undefined;
+    const replyHandle = raw.replyingToPlayer ? input.player.handle : replyAuthor?.handle;
+    const cleanText = sanitizeAiCommentText(raw.text, replyHandle);
+    if (!cleanText) continue;
 
     comments.push({
       id: `thread-reply-${Date.now()}-${i}`,
       authorId,
-      text: raw.text,
+      text: cleanText,
       timestamp: 'Just now',
       replyToCommentId: replyTarget?.id,
-      replyToHandle: raw.replyingToPlayer ? input.player.handle : replyAuthor?.handle,
+      replyToHandle: replyHandle,
       likes: Math.floor(10 + Math.random() * 80),
     });
   }

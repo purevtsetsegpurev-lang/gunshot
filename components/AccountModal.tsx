@@ -247,9 +247,9 @@ export default function AccountModal({
     if (!file) return;
     try {
       const compressed = await compressImageFile(file, {
-        maxWidth: 256,
-        maxHeight: 256,
-        quality: 0.8,
+        maxWidth: 200,
+        maxHeight: 200,
+        quality: 0.72,
         mimeType: 'image/jpeg',
       });
       if (compressed) {

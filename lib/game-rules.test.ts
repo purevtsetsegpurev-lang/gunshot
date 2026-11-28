@@ -391,3 +391,34 @@ test('getCommentThreadSlice keeps comments collapsed by default and reveals 5 pe
   assert.equal(thirdPage.nextBatchSize, 0);
 });
 
+test('sanitizeAiCommentText rejects bare numbers and @mention + index leaks while preserving natural replies', async () => {
+  const { sanitizeAiCommentText } = await import('./game-rules');
+
+  assert.equal(sanitizeAiCommentText('0'), null);
+  assert.equal(sanitizeAiCommentText('3'), null);
+  assert.equal(sanitizeAiCommentText(' 12 '), null);
+  assert.equal(sanitizeAiCommentText('#2'), null);
+  assert.equal(sanitizeAiCommentText('(0)'), null);
+  assert.equal(sanitizeAiCommentText('@lav.astrology 0', '@lav.astrology'), null);
+  assert.equal(sanitizeAiCommentText('@pansy.velvet 3', '@pansy.velvet'), null);
+  assert.equal(sanitizeAiCommentText('@pansy.velvet   42'), null);
+  assert.equal(sanitizeAiCommentText('...'), null);
+  assert.equal(sanitizeAiCommentText('null'), null);
+  assert.equal(sanitizeAiCommentText('undefined'), null);
+  assert.equal(sanitizeAiCommentText(''), null);
+
+  assert.equal(
+    sanitizeAiCommentText('Literally same, I hope she has a good wardrobe.'),
+    'Literally same, I hope she has a good wardrobe.',
+  );
+  assert.equal(
+    sanitizeAiCommentText('@lav.astrology wait which house did she get?', '@lav.astrology'),
+    '@lav.astrology wait which house did she get?',
+  );
+  assert.equal(
+    sanitizeAiCommentText('10/10 chaos in the Great Hall today'),
+    '10/10 chaos in the Great Hall today',
+  );
+});
+
+

@@ -447,3 +447,40 @@ export function getCommentThreadSlice<T>(
     nextBatchSize: Math.min(batchSize, remainingCount),
   };
 }
+
+/**
+ * Sanitizes AI-generated or stored comment text and rejects nonsensical bare numbers
+ * (e.g. "0", "3", "#2", "@handle 0") that can leak from replyToIndex structured output.
+ */
+export function sanitizeAiCommentText(rawText: unknown, replyToHandle?: string): string | null {
+  if (typeof rawText !== 'string') return null;
+  let cleaned = rawText.replace(/\s+/g, ' ').trim();
+  if (!cleaned) return null;
+
+  // Strip a duplicated leading @handle if present so we inspect the actual message body
+  let bodyForCheck = cleaned;
+  if (replyToHandle && bodyForCheck.toLowerCase().startsWith(replyToHandle.toLowerCase())) {
+    bodyForCheck = bodyForCheck.slice(replyToHandle.length).trim();
+  }
+  bodyForCheck = bodyForCheck.replace(/^@[a-z0-9._-]+\s*/i, '').trim();
+
+  if (!bodyForCheck) return null;
+
+  // Reject bare numbers, index references, or pure punctuation/numbers (e.g. "0", "3", "-1", "#0", "12.")
+  if (/^[\s\d#.,:;!?()[\]{}\-_/+*]+$/.test(bodyForCheck)) {
+    return null;
+  }
+
+  // Reject literal sentinel strings
+  if (/^(null|undefined|nan|none|n\/a)$/i.test(bodyForCheck)) {
+    return null;
+  }
+
+  // Also trim an accidental trailing standalone index if the model echoed something like "0" alone
+  if (/^\d+$/.test(cleaned)) {
+    return null;
+  }
+
+  return cleaned;
+}
+

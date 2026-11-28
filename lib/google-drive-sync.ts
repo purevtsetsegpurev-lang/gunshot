@@ -46,12 +46,27 @@ export interface DriveFileMetadata {
   modifiedTime?: string;
 }
 
+export interface SharedUniverseMediaRegistry {
+  npcAvatarsByUniverse: Record<string, Record<string, string>>;
+  npcGalleriesByUniverse: Record<string, Record<string, string[]>>;
+  playerPhotos: string[];
+  updatedAt: string;
+}
+
+export const EMPTY_SHARED_UNIVERSE_MEDIA: SharedUniverseMediaRegistry = {
+  npcAvatarsByUniverse: {},
+  npcGalleriesByUniverse: {},
+  playerPhotos: [],
+  updatedAt: '',
+};
+
 export interface CloudSavePayload {
   version: number;
   updatedAt: string;
   activeProfileId?: string | null;
   profiles?: SaveProfile[];
   deletedProfileIds?: DeletedProfileRecord[];
+  sharedUniverseMedia?: SharedUniverseMediaRegistry;
   gameState: GameState | null;
   customUniverses: UniverseConfig[];
 }
@@ -245,12 +260,18 @@ export function parseCloudSaveDocument(raw: unknown): CloudSavePayload | null {
         ? obj.updatedAt
         : activeGameState?.updatedAt || profiles[0]?.updatedAt || new Date(0).toISOString();
 
+    const sharedUniverseMedia =
+      obj.sharedUniverseMedia && typeof obj.sharedUniverseMedia === 'object'
+        ? (obj.sharedUniverseMedia as SharedUniverseMediaRegistry)
+        : undefined;
+
     return {
       version: typeof obj.version === 'number' ? obj.version : profiles.length > 0 ? 2 : 1,
       updatedAt,
       activeProfileId,
       profiles,
       deletedProfileIds,
+      ...(sharedUniverseMedia ? { sharedUniverseMedia } : {}),
       gameState: activeGameState,
       customUniverses,
     };
@@ -501,11 +522,217 @@ export function deleteProfileFromStore(
   };
 }
 
+export function isDefaultSeedAvatarUrl(url?: string | null): boolean {
+  if (!url || typeof url !== 'string') return true;
+  const trimmed = url.trim();
+  if (!trimmed) return true;
+  if (trimmed.startsWith('data:image/svg+xml')) return true;
+  if (trimmed.startsWith('/images/portrait_')) return true;
+  if (/^https?:\/\/picsum\.photos\/seed\//i.test(trimmed)) return true;
+  return false;
+}
+
 export function isCustomMediaUrl(url?: string | null): url is string {
   if (!url || typeof url !== 'string') return false;
   const trimmed = url.trim();
   if (!trimmed) return false;
-  return !trimmed.startsWith('data:image/svg+xml');
+  return !isDefaultSeedAvatarUrl(trimmed);
+}
+
+const DEFAULT_PLACEHOLDER_GALLERY_URLS = new Set<string>([
+  'https://i.pinimg.com/736x/48/a6/9e/48a69e3a2bb373e86aa21370fa83ed84.jpg',
+  'https://i.pinimg.com/736x/77/03/6c/77036c43c54f0fe9d6e5f39390775ee6.jpg',
+  'https://i.pinimg.com/originals/c2/f7/c6/c2f7c6a82f34bb3f3c9c96682e992687.jpg',
+  'https://i.pinimg.com/736x/7c/34/49/7c34491a3250a393813b5d42c6583ad8.jpg',
+  'https://i.pinimg.com/736x/f5/37/64/f537641d4ef73df08eefb55aaad6fede.jpg',
+]);
+
+export function extractUniverseMediaRegistry(
+  profiles: SaveProfile[],
+  existingRegistry?: SharedUniverseMediaRegistry | null,
+  preferredSourceProfileId?: string | null,
+): SharedUniverseMediaRegistry {
+  const ordered = [...(profiles ?? [])].sort((a, b) => {
+    if (preferredSourceProfileId) {
+      if (a.id === preferredSourceProfileId && b.id !== preferredSourceProfileId) return -1;
+      if (b.id === preferredSourceProfileId && a.id !== preferredSourceProfileId) return 1;
+    }
+    return getEffectiveProfileTimestampMs(b) - getEffectiveProfileTimestampMs(a);
+  });
+
+  const sharedPlayerPhotos: string[] = [];
+  const seenPlayerPhotos = new Set<string>();
+  const addPlayerPhoto = (url?: string | null, skipDefaultPlaceholders = false) => {
+    if (!isCustomMediaUrl(url)) return;
+    const trimmed = url.trim();
+    if (skipDefaultPlaceholders && DEFAULT_PLACEHOLDER_GALLERY_URLS.has(trimmed)) return;
+    if (seenPlayerPhotos.has(trimmed)) return;
+    seenPlayerPhotos.add(trimmed);
+    sharedPlayerPhotos.push(trimmed);
+  };
+
+  const npcAvatarsByUniverse: Record<string, Record<string, string>> = {};
+  const npcGalleriesByUniverse: Record<string, Record<string, string[]>> = {};
+
+  const recordNpcAvatar = (universeId: string, charId: string, handle: string | undefined, url?: string | null) => {
+    if (!isCustomMediaUrl(url)) return;
+    const trimmed = url.trim();
+    if (!npcAvatarsByUniverse[universeId]) {
+      npcAvatarsByUniverse[universeId] = {};
+    }
+    if (!npcAvatarsByUniverse[universeId][charId]) {
+      npcAvatarsByUniverse[universeId][charId] = trimmed;
+    }
+    if (handle) {
+      const handleKey = `handle:${handle.trim().toLowerCase()}`;
+      if (!npcAvatarsByUniverse[universeId][handleKey]) {
+        npcAvatarsByUniverse[universeId][handleKey] = trimmed;
+      }
+    }
+  };
+
+  const recordNpcGallery = (universeId: string, charId: string, urls?: string[]) => {
+    if (!Array.isArray(urls) || urls.length === 0) return;
+    if (!npcGalleriesByUniverse[universeId]) {
+      npcGalleriesByUniverse[universeId] = {};
+    }
+    const existing = npcGalleriesByUniverse[universeId][charId] ?? [];
+    const seen = new Set(existing);
+    for (const url of urls) {
+      if (isCustomMediaUrl(url) && !seen.has(url.trim())) {
+        seen.add(url.trim());
+        existing.push(url.trim());
+      }
+    }
+    if (existing.length > 0) {
+      npcGalleriesByUniverse[universeId][charId] = existing.slice(0, 30);
+    }
+  };
+
+  // First pass: scan ordered profiles for custom NPC avatars & player photos
+  for (const prof of ordered) {
+    const gs = prof.gameState;
+    if (!gs?.player) continue;
+    const universeId = gs.activeUniverseId || 'default';
+
+    // Prioritize player's non-default uploaded/posted photos first
+    for (const post of gs.posts ?? []) {
+      if ((post.authorId === gs.player.id || post.authorId === 'player') && post.image) {
+        addPlayerPhoto(post.image, true);
+      }
+      for (const cmt of post.comments ?? []) {
+        if ((cmt.authorId === gs.player.id || cmt.authorId === 'player') && cmt.image) {
+          addPlayerPhoto(cmt.image, true);
+        }
+      }
+    }
+    for (const story of gs.stories ?? []) {
+      if ((story.authorId === gs.player.id || story.authorId === 'player') && story.image) {
+        addPlayerPhoto(story.image, true);
+      }
+    }
+    for (const thread of gs.dmThreads ?? []) {
+      for (const msg of thread.messages ?? []) {
+        if (msg.isFromPlayer && msg.image) {
+          addPlayerPhoto(msg.image, true);
+        }
+      }
+    }
+    for (const url of gs.player.galleryPhotos ?? []) {
+      addPlayerPhoto(url, true);
+    }
+
+    for (const char of gs.characters ?? []) {
+      if (!char?.id || char.isPlayer) continue;
+      recordNpcAvatar(universeId, char.id, char.handle, char.avatar);
+      recordNpcGallery(universeId, char.id, char.galleryPhotos);
+    }
+  }
+
+  // Second pass: merge any persisted registry entries not already overridden by preferred/newer profiles
+  if (existingRegistry) {
+    for (const [universeId, avatarMap] of Object.entries(existingRegistry.npcAvatarsByUniverse ?? {})) {
+      for (const [charKey, url] of Object.entries(avatarMap ?? {})) {
+        if (!isCustomMediaUrl(url)) continue;
+        if (!npcAvatarsByUniverse[universeId]) {
+          npcAvatarsByUniverse[universeId] = {};
+        }
+        if (!npcAvatarsByUniverse[universeId][charKey]) {
+          npcAvatarsByUniverse[universeId][charKey] = url.trim();
+        }
+      }
+    }
+    for (const [universeId, galleryMap] of Object.entries(existingRegistry.npcGalleriesByUniverse ?? {})) {
+      for (const [charId, urls] of Object.entries(galleryMap ?? {})) {
+        recordNpcGallery(universeId, charId, urls);
+      }
+    }
+    for (const url of existingRegistry.playerPhotos ?? []) {
+      addPlayerPhoto(url, true);
+    }
+  }
+
+  // Third pass: fill remaining player gallery slots with default gallery photos only if any profile had them
+  for (const prof of ordered) {
+    for (const url of prof.gameState?.player?.galleryPhotos ?? []) {
+      addPlayerPhoto(url, false);
+    }
+  }
+
+  return {
+    npcAvatarsByUniverse,
+    npcGalleriesByUniverse,
+    playerPhotos: sharedPlayerPhotos.slice(0, 40),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function applyUniverseMediaRegistryToGameState(
+  gs: GameState,
+  registry: SharedUniverseMediaRegistry,
+): GameState {
+  if (!gs?.player) return gs;
+  const universeId = gs.activeUniverseId || 'default';
+  const avatarMap = registry.npcAvatarsByUniverse[universeId] ?? {};
+  const galleryMap = registry.npcGalleriesByUniverse[universeId] ?? {};
+
+  const nextPlayerGallery =
+    registry.playerPhotos.length > 0 ? registry.playerPhotos : gs.player.galleryPhotos ?? [];
+
+  let changed = nextPlayerGallery !== gs.player.galleryPhotos;
+
+  const nextCharacters = (gs.characters ?? []).map((char) => {
+    if (!char?.id || char.isPlayer) return char;
+    const byId = avatarMap[char.id];
+    const byHandle = char.handle ? avatarMap[`handle:${char.handle.trim().toLowerCase()}`] : undefined;
+    const sharedAvatar = byId || byHandle;
+    const sharedGallery = galleryMap[char.id];
+
+    const resolvedAvatar =
+      sharedAvatar && isCustomMediaUrl(sharedAvatar) ? sharedAvatar : char.avatar;
+    const resolvedGallery =
+      sharedGallery && sharedGallery.length > 0 ? sharedGallery : char.galleryPhotos;
+
+    if (resolvedAvatar === char.avatar && resolvedGallery === char.galleryPhotos) {
+      return char;
+    }
+    changed = true;
+    return {
+      ...char,
+      avatar: resolvedAvatar,
+      ...(resolvedGallery ? { galleryPhotos: resolvedGallery } : {}),
+    };
+  });
+
+  if (!changed) return gs;
+  return {
+    ...gs,
+    player: {
+      ...gs.player,
+      galleryPhotos: nextPlayerGallery,
+    },
+    characters: nextCharacters,
+  };
 }
 
 /**
@@ -518,150 +745,18 @@ export function isCustomMediaUrl(url?: string | null): url is string {
 export function propagateUniverseMediaAcrossProfiles(
   profiles: SaveProfile[],
   preferredSourceProfileId?: string | null,
+  existingRegistry?: SharedUniverseMediaRegistry | null,
 ): SaveProfile[] {
   if (!Array.isArray(profiles) || profiles.length === 0) return profiles;
-
-  // Order profiles so preferredSourceProfileId (if any) is inspected first, then newest updatedAt
-  const ordered = [...profiles].sort((a, b) => {
-    if (preferredSourceProfileId) {
-      if (a.id === preferredSourceProfileId && b.id !== preferredSourceProfileId) return -1;
-      if (b.id === preferredSourceProfileId && a.id !== preferredSourceProfileId) return 1;
-    }
-    return getEffectiveProfileTimestampMs(b) - getEffectiveProfileTimestampMs(a);
-  });
-
-  // 1. Collect shared player photos across ALL profiles
-  const sharedPlayerPhotos: string[] = [];
-  const seenPlayerPhotos = new Set<string>();
-  const addPlayerPhoto = (url?: string | null) => {
-    if (!isCustomMediaUrl(url)) return;
-    const trimmed = url.trim();
-    if (seenPlayerPhotos.has(trimmed)) return;
-    seenPlayerPhotos.add(trimmed);
-    sharedPlayerPhotos.push(trimmed);
-  };
-
-  for (const prof of ordered) {
-    const gs = prof.gameState;
-    if (!gs?.player) continue;
-    for (const url of gs.player.galleryPhotos ?? []) {
-      addPlayerPhoto(url);
-    }
-    for (const post of gs.posts ?? []) {
-      if ((post.authorId === gs.player.id || post.authorId === 'player') && post.image) {
-        addPlayerPhoto(post.image);
-      }
-      for (const cmt of post.comments ?? []) {
-        if ((cmt.authorId === gs.player.id || cmt.authorId === 'player') && cmt.image) {
-          addPlayerPhoto(cmt.image);
-        }
-      }
-    }
-    for (const story of gs.stories ?? []) {
-      if ((story.authorId === gs.player.id || story.authorId === 'player') && story.image) {
-        addPlayerPhoto(story.image);
-      }
-    }
-    for (const thread of gs.dmThreads ?? []) {
-      for (const msg of thread.messages ?? []) {
-        if (msg.isFromPlayer && msg.image) {
-          addPlayerPhoto(msg.image);
-        }
-      }
-    }
-  }
-
-  const cappedSharedPlayerPhotos = sharedPlayerPhotos.slice(0, 40);
-
-  // 2. Collect NPC avatars and NPC galleryPhotos per universe
-  const universeNpcAvatarMap = new Map<string, Map<string, string>>();
-  const universeNpcGalleryMap = new Map<string, Map<string, string[]>>();
-
-  for (const prof of ordered) {
-    const gs = prof.gameState;
-    if (!gs) continue;
-    const universeId = gs.activeUniverseId || 'default';
-    let avatarMap = universeNpcAvatarMap.get(universeId);
-    if (!avatarMap) {
-      avatarMap = new Map<string, string>();
-      universeNpcAvatarMap.set(universeId, avatarMap);
-    }
-    let galleryMap = universeNpcGalleryMap.get(universeId);
-    if (!galleryMap) {
-      galleryMap = new Map<string, string[]>();
-      universeNpcGalleryMap.set(universeId, galleryMap);
-    }
-
-    for (const char of gs.characters ?? []) {
-      if (!char?.id || char.isPlayer) continue;
-      const existingAvatar = avatarMap.get(char.id);
-      if (!existingAvatar) {
-        if (char.avatar) avatarMap.set(char.id, char.avatar);
-      } else if (!isCustomMediaUrl(existingAvatar) && isCustomMediaUrl(char.avatar)) {
-        // Upgrade default SVG avatar to custom photo/URL from another profile
-        avatarMap.set(char.id, char.avatar);
-      }
-
-      const existingGallery = galleryMap.get(char.id) ?? [];
-      const seenGallery = new Set(existingGallery);
-      for (const url of char.galleryPhotos ?? []) {
-        if (isCustomMediaUrl(url) && !seenGallery.has(url.trim())) {
-          seenGallery.add(url.trim());
-          existingGallery.push(url.trim());
-        }
-      }
-      if (existingGallery.length > 0) {
-        galleryMap.set(char.id, existingGallery.slice(0, 30));
-      }
-    }
-  }
-
-  // 3. Apply shared player photos & universe NPC avatars/galleries to every profile
-  return profiles.map((prof) => {
-    const gs = prof.gameState;
-    if (!gs?.player) return prof;
-    const universeId = gs.activeUniverseId || 'default';
-    const avatarMap = universeNpcAvatarMap.get(universeId);
-    const galleryMap = universeNpcGalleryMap.get(universeId);
-
-    const nextPlayerGallery =
-      cappedSharedPlayerPhotos.length > 0
-        ? cappedSharedPlayerPhotos
-        : gs.player.galleryPhotos ?? [];
-
-    const nextCharacters = (gs.characters ?? []).map((char) => {
-      if (!char?.id || char.isPlayer) return char;
-      const sharedAvatar = avatarMap?.get(char.id);
-      const sharedGallery = galleryMap?.get(char.id);
-      const resolvedAvatar =
-        sharedAvatar && (isCustomMediaUrl(sharedAvatar) || !isCustomMediaUrl(char.avatar))
-          ? sharedAvatar
-          : char.avatar;
-      const resolvedGallery =
-        sharedGallery && sharedGallery.length > 0 ? sharedGallery : char.galleryPhotos;
-
-      if (resolvedAvatar === char.avatar && resolvedGallery === char.galleryPhotos) {
-        return char;
-      }
-      return {
-        ...char,
-        avatar: resolvedAvatar,
-        ...(resolvedGallery ? { galleryPhotos: resolvedGallery } : {}),
-      };
-    });
-
-    return {
-      ...prof,
-      gameState: {
-        ...gs,
-        player: {
-          ...gs.player,
-          galleryPhotos: nextPlayerGallery,
-        },
-        characters: nextCharacters,
-      },
-    };
-  });
+  const registry = extractUniverseMediaRegistry(
+    profiles,
+    existingRegistry,
+    preferredSourceProfileId,
+  );
+  return profiles.map((prof) => ({
+    ...prof,
+    gameState: applyUniverseMediaRegistryToGameState(prof.gameState, registry),
+  }));
 }
 
 export function mergeCloudAndLocalProfiles(
@@ -760,7 +855,11 @@ export function mergeCloudAndLocalProfiles(
   const rawMergedProfiles = Array.from(mergedMap.values()).sort(
     (a, b) => getTimestampMs(b.updatedAt) - getTimestampMs(a.updatedAt),
   );
-  const mergedProfiles = propagateUniverseMediaAcrossProfiles(rawMergedProfiles);
+  const mergedProfiles = propagateUniverseMediaAcrossProfiles(
+    rawMergedProfiles,
+    undefined,
+    cloud.sharedUniverseMedia,
+  );
 
   const cloudOverallMs = Math.max(
     getTimestampMs(cloud.updatedAt),

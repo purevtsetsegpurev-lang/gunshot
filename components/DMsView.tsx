@@ -1,9 +1,11 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   BadgeCheck,
   Ban,
+  ChevronRight,
   ImagePlus,
   Link2,
   MessageCircle,
@@ -23,7 +25,7 @@ interface DMsViewProps {
   characters: Character[];
   threads: DMThread[];
   selectedCharacterId: string | null;
-  onSelectCharacter: (characterId: string) => void;
+  onSelectCharacter: (characterId: string | null) => void;
   onAddContact: (characterId: string) => void;
   onSendDm: (characterId: string, text: string, image?: string) => Promise<void>;
   onOpenAccount: (characterId: string) => void;
@@ -49,6 +51,7 @@ export default function DMsView({
   const [error, setError] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   // Only show contacts that have been added into dmThreads during gameplay!
   const threadIds = new Set(threads.map((t) => t.characterId));
@@ -56,13 +59,23 @@ export default function DMsView({
     .map((t) => characters.find((c) => c.id === t.characterId))
     .filter((c): c is Character => Boolean(c && !c.isNewsAccount));
 
-  const activeId =
-    selectedCharacterId && threadIds.has(selectedCharacterId)
-      ? selectedCharacterId
-      : addedContacts[0]?.id ?? null;
+  // On mobile, only show the active chat screen when a specific contact is selected.
+  // On desktop (lg+), fall back to the first contact so the right pane isn't empty.
+  const hasExplicitSelection = Boolean(selectedCharacterId && threadIds.has(selectedCharacterId));
+  const activeId = hasExplicitSelection
+    ? selectedCharacterId
+    : addedContacts[0]?.id ?? null;
 
   const activeCharacter = addedContacts.find((c) => c.id === activeId) ?? null;
+  const activeCharacterId = activeCharacter?.id ?? null;
   const activeThread = threads.find((t) => t.characterId === activeId) ?? null;
+  const activeMessageCount = activeThread?.messages.length ?? 0;
+
+  useEffect(() => {
+    if (activeCharacterId && messagesEndRef.current) {
+      messagesEndRef.current.scrollIntoView({ behavior: 'auto', block: 'end' });
+    }
+  }, [activeCharacterId, activeMessageCount]);
 
   // Characters eligible to be added as new DM contacts (exclude news & blocked)
   const availableToAdd = characters.filter((c) => {
@@ -130,10 +143,14 @@ export default function DMsView({
   };
 
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-1 overflow-hidden rounded-2xl border border-white/[0.1] bg-black lg:grid-cols-12">
-        {/* Left Conversation Contacts List (Instagram Direct / X Messages Split-Pane) */}
-        <aside className="border-b border-white/[0.1] bg-[#09090B] p-3.5 lg:col-span-4 lg:border-b-0 lg:border-r">
+    <div className="space-y-0 sm:space-y-4">
+      <div className="grid grid-cols-1 overflow-hidden rounded-none border-0 sm:rounded-2xl sm:border border-white/[0.1] bg-black lg:grid-cols-12">
+        {/* Left Conversation Contacts List — hidden on mobile while a chat is open */}
+        <aside
+          className={`${
+            hasExplicitSelection ? 'hidden lg:block' : 'block'
+          } border-b border-white/[0.1] bg-[#09090B] p-3.5 lg:col-span-4 lg:border-b-0 lg:border-r`}
+        >
           <div className="mb-3 flex items-center justify-between gap-2 px-1 pt-0.5">
             <div>
               <h2 className="text-sm font-extrabold tracking-tight text-white">Direct Messages</h2>
@@ -214,9 +231,10 @@ export default function DMsView({
                           ? 'Blocked'
                           : lastMsg
                             ? `${lastMsg.image ? '📷 ' : ''}${lastMsg.text}`
-                            : `${getDynamicEmoji(char.specialDynamic)} ${char.specialDynamic} · Say hello`}
+                            : `${getDynamicEmoji(char.specialDynamic)} ${char.specialDynamic} · Tap to chat`}
                       </p>
                     </div>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-zinc-600 lg:hidden" />
                   </button>
                 );
               })}
@@ -224,41 +242,54 @@ export default function DMsView({
           )}
         </aside>
 
-        {/* Right Active Thread */}
-        <section className="flex h-[520px] sm:h-[620px] flex-col bg-black lg:col-span-8">
+        {/* Right Active Thread — opens directly on mobile when a profile is tapped (no scrolling down) */}
+        <section
+          className={`${
+            hasExplicitSelection ? 'flex' : 'hidden lg:flex'
+          } h-[calc(100dvh-136px)] min-h-[460px] sm:h-[640px] flex-col bg-black lg:col-span-8`}
+        >
           {activeCharacter ? (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-white/[0.1] bg-[#09090B] px-3.5 py-3 sm:px-5 sm:py-3.5">
-                <button
-                  type="button"
-                  onClick={() => onOpenAccount(activeCharacter.id)}
-                  className="group flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3 text-left"
-                >
-                  <AvatarImage
-                    src={activeCharacter.avatar}
-                    name={activeCharacter.name}
-                    sizeClass="h-10 w-10 ring-1 ring-white/[0.18] shrink-0"
-                  />
-                  <div className="min-w-0">
-                    <p className="flex items-center gap-1 truncate text-sm font-bold text-white group-hover:underline">
-                      <span className="truncate">{activeCharacter.name}</span>
-                      <BadgeCheck className="h-4 w-4 shrink-0 fill-[#1D9BF0] text-black" />
-                    </p>
-                    <p className="truncate text-[11px] sm:text-xs text-zinc-400 tabular-nums">
-                      {activeCharacter.handle} · {getDynamicEmoji(activeCharacter.specialDynamic)}{' '}
-                      {activeCharacter.specialDynamic} · 🤝 Friendship{' '}
-                      {getRelationshipTierInfo(activeCharacter.relationshipScore).friendshipPercent}% · DM:{' '}
-                      {activeCharacter.dmFrequency}
-                    </p>
-                  </div>
-                </button>
+              <div className="flex items-center justify-between gap-2 border-b border-white/[0.1] bg-[#09090B] px-3 py-2.5 sm:px-5 sm:py-3.5">
+                <div className="flex min-w-0 flex-1 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onSelectCharacter(null)}
+                    aria-label="Back to Direct Messages list"
+                    className="inline-flex lg:hidden h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/[0.12] bg-zinc-900 text-white hover:bg-zinc-800"
+                  >
+                    <ArrowLeft className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenAccount(activeCharacter.id)}
+                    className="group flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3 text-left"
+                  >
+                    <AvatarImage
+                      src={activeCharacter.avatar}
+                      name={activeCharacter.name}
+                      sizeClass="h-9 w-9 sm:h-10 sm:w-10 ring-1 ring-white/[0.18] shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <p className="flex items-center gap-1 truncate text-sm font-bold text-white group-hover:underline">
+                        <span className="truncate">{activeCharacter.name}</span>
+                        <BadgeCheck className="h-4 w-4 shrink-0 fill-[#1D9BF0] text-black" />
+                      </p>
+                      <p className="truncate text-[11px] sm:text-xs text-zinc-400 tabular-nums">
+                        {activeCharacter.handle} · {getDynamicEmoji(activeCharacter.specialDynamic)}{' '}
+                        {activeCharacter.specialDynamic} ·{' '}
+                        {getRelationshipTierInfo(activeCharacter.relationshipScore).friendshipPercent}%
+                      </p>
+                    </div>
+                  </button>
+                </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                   {onToggleBlock && (
                     <button
                       type="button"
                       onClick={() => onToggleBlock(activeCharacter.id)}
-                      className={`inline-flex min-h-[34px] items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold whitespace-nowrap ${
+                      className={`inline-flex min-h-[32px] items-center gap-1 rounded-full border px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-semibold whitespace-nowrap ${
                         activeCharacter.isBlocked
                           ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
                           : 'border-rose-500/35 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20'
@@ -267,12 +298,12 @@ export default function DMsView({
                       {activeCharacter.isBlocked ? (
                         <>
                           <ShieldCheck className="h-3.5 w-3.5" />
-                          <span>Unblock</span>
+                          <span className="hidden sm:inline">Unblock</span>
                         </>
                       ) : (
                         <>
                           <Ban className="h-3.5 w-3.5" />
-                          <span>Block</span>
+                          <span className="hidden sm:inline">Block</span>
                         </>
                       )}
                     </button>
@@ -280,9 +311,9 @@ export default function DMsView({
                   <button
                     type="button"
                     onClick={() => onOpenAccount(activeCharacter.id)}
-                    className="min-h-[34px] rounded-full border border-white/[0.14] bg-zinc-900 px-3.5 py-1 text-xs font-semibold text-white hover:bg-zinc-800 whitespace-nowrap"
+                    className="min-h-[32px] rounded-full border border-white/[0.14] bg-zinc-900 px-3 sm:px-3.5 py-1 text-[11px] sm:text-xs font-semibold text-white hover:bg-zinc-800 whitespace-nowrap"
                   >
-                    View Profile
+                    Profile
                   </button>
                 </div>
               </div>
@@ -333,6 +364,7 @@ export default function DMsView({
                     </div>
                   ))
                 )}
+                <div ref={messagesEndRef} />
               </div>
 
               {error && <p className="px-5 pb-2 text-xs font-medium text-rose-400">{error}</p>}
@@ -406,45 +438,57 @@ export default function DMsView({
                     </div>
                   )}
 
-                  <div className="flex items-center gap-1.5 sm:gap-2">
-                    <input
-                      type="text"
+                  <div className="space-y-2">
+                    <textarea
+                      rows={2}
                       value={messageText}
                       onChange={(e) => setMessageText(e.target.value)}
-                      placeholder={`Write a DM or send a photo to ${activeCharacter.name}...`}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                          e.preventDefault();
+                          if (!sending && (messageText.trim() || attachedImage)) {
+                            void handleSend(e as unknown as React.FormEvent);
+                          }
+                        }
+                      }}
+                      placeholder={`Message ${activeCharacter.name}...`}
                       aria-label="Direct message input"
-                      className="min-w-0 flex-1 rounded-full border border-white/[0.12] bg-black px-4 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:border-sky-400/70 focus:outline-none"
+                      className="block w-full min-h-[58px] resize-y rounded-2xl border border-white/[0.12] bg-black px-3.5 py-2.5 text-base sm:text-sm leading-relaxed text-white placeholder:text-zinc-500 focus:border-sky-400/70 focus:outline-none"
                     />
-                    <label
-                      title="Upload photo to DM"
-                      aria-label="Upload photo to DM"
-                      className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/[0.12] bg-zinc-900 text-sky-400 hover:border-sky-400/60 hover:bg-zinc-800"
-                    >
-                      <ImagePlus className="h-4 w-4" />
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={handleFileUpload}
-                        className="sr-only"
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => setShowUrlInput((v) => !v)}
-                      title="Paste image URL"
-                      aria-label="Paste DM image URL"
-                      className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/[0.12] bg-zinc-900 text-zinc-300 hover:border-sky-400/60 hover:text-white"
-                    >
-                      <Link2 className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={sending || (!messageText.trim() && !attachedImage)}
-                      className="inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-full bg-[#1D9BF0] px-4 sm:px-5 py-2 text-xs font-bold text-white hover:bg-[#1A8CD8] disabled:opacity-40"
-                    >
-                      <Send className="h-3.5 w-3.5" />
-                      <span>{sending ? 'Sending...' : 'Send'}</span>
-                    </button>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <label
+                          title="Upload photo to DM"
+                          aria-label="Upload photo to DM"
+                          className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/[0.12] bg-zinc-900 text-sky-400 hover:border-sky-400/60 hover:bg-zinc-800"
+                        >
+                          <ImagePlus className="h-4 w-4" />
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={handleFileUpload}
+                            className="sr-only"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setShowUrlInput((v) => !v)}
+                          title="Paste image URL"
+                          aria-label="Paste DM image URL"
+                          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/[0.12] bg-zinc-900 text-zinc-300 hover:border-sky-400/60 hover:text-white"
+                        >
+                          <Link2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={sending || (!messageText.trim() && !attachedImage)}
+                        className="inline-flex min-h-[38px] shrink-0 items-center gap-2 rounded-full bg-[#1D9BF0] px-5 py-2 text-xs font-bold text-white hover:bg-[#1A8CD8] disabled:opacity-40"
+                      >
+                        <Send className="h-3.5 w-3.5" />
+                        <span>{sending ? 'Sending...' : 'Send'}</span>
+                      </button>
+                    </div>
                   </div>
                 </form>
               )}

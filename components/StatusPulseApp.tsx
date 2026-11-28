@@ -42,13 +42,17 @@ import {
   formatCompactNumber,
   getDynamicEmoji,
   getRelationshipTierInfo,
+  sanitizeAiCommentText,
 } from '@/lib/game-rules';
 import {
   DriveTokenExpiredError,
+  EMPTY_SHARED_UNIVERSE_MEDIA,
   GOOGLE_DRIVE_SCOPES,
   GOOGLE_USER_STORAGE_KEY,
+  applyUniverseMediaRegistryToGameState,
   createProfileRecord,
   deleteProfileFromStore,
+  extractUniverseMediaRegistry,
   fetchAppConfig,
   fetchGoogleUserInfo,
   googleDriveSync,
@@ -65,6 +69,7 @@ import {
   type DriveSyncStatus,
   type GoogleTokenClient,
   type GoogleUserProfile,
+  type SharedUniverseMediaRegistry,
 } from '@/lib/google-drive-sync';
 import AvatarImage from './AvatarImage';
 import TopNav, { type ActiveTab } from './TopNav';
@@ -87,6 +92,7 @@ import ProfileSwitcherModal from './ProfileSwitcherModal';
 const STORAGE_KEY_RUN = 'status_pulse_saved_run_v1';
 const STORAGE_KEY_PROFILES = 'status_pulse_profiles_v1';
 const STORAGE_KEY_UNIVERSES = 'status_pulse_custom_universes_v1';
+const STORAGE_KEY_UNIVERSE_MEDIA = 'status_pulse_universe_media_v1';
 
 const EMPTY_PROFILE_STORE: ProfileStoreState = {
   activeProfileId: null,
@@ -138,14 +144,27 @@ function migrateSavedRun(raw: GameState): GameState {
 
   const migratedPosts = Array.isArray(raw.posts)
     ? raw.posts.map((p) => {
+        const cleanedComments = Array.isArray(p.comments)
+          ? p.comments.filter((c) => {
+              if (!c) return false;
+              if (c.image || c.authorId === migratedPlayer.id || c.authorId === 'player') {
+                return true;
+              }
+              return sanitizeAiCommentText(c.text, c.replyToHandle) !== null;
+            })
+          : [];
         if (isHp && p.id === 'hp-post-1' && p.content.includes('new transfer arrived')) {
           return {
             ...p,
             content:
-              'SPOTTED AT THE SLYTHERIN TABLE: Pure-blood heiress Blair Waldorf (@blairwaldorf) barely sat down in the Great Hall before Draco Malfoy himself made room for her and half of Gryffindor tried to catch her eye. When your surname goes deeper into wizarding history than half the Sacred Twenty-Eight, everyone wants to be in your good graces.',
+              'SCOOP: Our sources at Hogsmeade Station spotted Blair Waldorf (@blairwaldorf)—pure-blood heiress of the old House of Waldorf—stepping off the carriages in sharp New York tailoring. Her surname goes way back in wizarding history, and from Draco Malfoy\'s table in Slytherin to half of Gryffindor, everyone in fifth year is already curious to see what she\'s really like.',
+            comments: cleanedComments,
           };
         }
-        return p;
+        return {
+          ...p,
+          comments: cleanedComments,
+        };
       })
     : [];
 
@@ -252,9 +271,108 @@ export default function StatusPulseApp() {
   const gameStateRef = useRef<GameState | null>(null);
   const savedRunRef = useRef<GameState | null>(null);
   const profileStoreRef = useRef<ProfileStoreState>(EMPTY_PROFILE_STORE);
+  const [sharedUniverseMedia, setSharedUniverseMedia] = useState<SharedUniverseMediaRegistry>(
+    EMPTY_SHARED_UNIVERSE_MEDIA,
+  );
+  const sharedUniverseMediaRef = useRef<SharedUniverseMediaRegistry>(EMPTY_SHARED_UNIVERSE_MEDIA);
   const customUniversesRef = useRef<UniverseConfig[]>([]);
   const googleUserRef = useRef<GoogleUserProfile | null>(null);
   const googleClientIdRef = useRef<string>('');
+
+  const readStoredUniverseMedia = useCallback((): SharedUniverseMediaRegistry => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY_UNIVERSE_MEDIA);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<SharedUniverseMediaRegistry>;
+        if (parsed && typeof parsed === 'object') {
+          return {
+            npcAvatarsByUniverse: parsed.npcAvatarsByUniverse ?? {},
+            npcGalleriesByUniverse: parsed.npcGalleriesByUniverse ?? {},
+            playerPhotos: Array.isArray(parsed.playerPhotos) ? parsed.playerPhotos : [],
+            updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : '',
+          };
+        }
+      }
+    } catch {
+      // Ignore corrupt storage
+    }
+    return sharedUniverseMediaRef.current;
+  }, []);
+
+  const persistUniverseMediaRegistry = useCallback((registry: SharedUniverseMediaRegistry) => {
+    sharedUniverseMediaRef.current = registry;
+    queueMicrotask(() => {
+      setSharedUniverseMedia(registry);
+    });
+    try {
+      localStorage.setItem(STORAGE_KEY_UNIVERSE_MEDIA, JSON.stringify(registry));
+    } catch {
+      // If quota is tight, prioritize saving NPC avatars first without player gallery overflow
+      try {
+        localStorage.setItem(
+          STORAGE_KEY_UNIVERSE_MEDIA,
+          JSON.stringify({
+            ...registry,
+            npcGalleriesByUniverse: {},
+            playerPhotos: registry.playerPhotos.slice(0, 12),
+          }),
+        );
+      } catch {
+        // Ignore quota errors
+      }
+    }
+  }, []);
+
+  const writeProfileStoreQuotaSafe = useCallback(
+    (store: ProfileStoreState, activeRun: GameState | null) => {
+      const registry = extractUniverseMediaRegistry(
+        store.profiles,
+        sharedUniverseMediaRef.current,
+        store.activeProfileId,
+      );
+      persistUniverseMediaRegistry(registry);
+
+      try {
+        if (activeRun) {
+          localStorage.setItem(STORAGE_KEY_RUN, JSON.stringify(activeRun));
+        } else {
+          localStorage.removeItem(STORAGE_KEY_RUN);
+        }
+      } catch {
+        // Ignore quota errors on secondary single-run mirror
+      }
+
+      try {
+        localStorage.setItem(STORAGE_KEY_PROFILES, JSON.stringify(store));
+      } catch {
+        // Quota fallback: keep active profile full & strip redundant inline base64 NPC avatars from
+        // inactive profiles since STORAGE_KEY_UNIVERSE_MEDIA holds the canonical copy for rehydration!
+        try {
+          const compacted: ProfileStoreState = {
+            ...store,
+            profiles: store.profiles.map((p) => {
+              if (p.id === store.activeProfileId) return p;
+              return {
+                ...p,
+                gameState: {
+                  ...p.gameState,
+                  characters: (p.gameState.characters ?? []).map((c) =>
+                    c.avatar?.startsWith('data:image/') && !c.avatar.startsWith('data:image/svg+xml')
+                      ? { ...c, avatar: '' }
+                      : c,
+                  ),
+                },
+              };
+            }),
+          };
+          localStorage.setItem(STORAGE_KEY_PROFILES, JSON.stringify(compacted));
+        } catch {
+          // Ignore quota errors
+        }
+      }
+    },
+    [persistUniverseMediaRegistry],
+  );
 
   useEffect(() => {
     gameStateRef.current = gameState;
@@ -351,8 +469,10 @@ export default function StatusPulseApp() {
     let loadedCustom: UniverseConfig[] = [];
     let loadedStore: ProfileStoreState = EMPTY_PROFILE_STORE;
     let loadedGoogleUser: GoogleUserProfile | null = null;
+    let loadedRegistry: SharedUniverseMediaRegistry = EMPTY_SHARED_UNIVERSE_MEDIA;
     try {
       loadedGoogleUser = parseStoredGoogleUser(localStorage.getItem(GOOGLE_USER_STORAGE_KEY));
+      loadedRegistry = readStoredUniverseMedia();
 
       const rawCustom = localStorage.getItem(STORAGE_KEY_UNIVERSES);
       if (rawCustom) {
@@ -375,9 +495,15 @@ export default function StatusPulseApp() {
             rawMigratedProfiles.some((p) => p.id === parsedStore.activeProfileId)
               ? parsedStore.activeProfileId
               : rawMigratedProfiles[0]?.id ?? null;
+          loadedRegistry = extractUniverseMediaRegistry(
+            rawMigratedProfiles,
+            loadedRegistry,
+            resolvedActiveId,
+          );
           const migratedProfiles = propagateUniverseMediaAcrossProfiles(
             rawMigratedProfiles,
             resolvedActiveId,
+            loadedRegistry,
           );
           loadedStore = {
             activeProfileId: resolvedActiveId,
@@ -402,11 +528,19 @@ export default function StatusPulseApp() {
         if (rawRun) {
           const parsedRun = JSON.parse(rawRun) as GameState;
           if (parsedRun && parsedRun.player && Array.isArray(parsedRun.characters)) {
-            loadedRun = migrateSavedRun(parsedRun);
+            loadedRun = applyUniverseMediaRegistryToGameState(
+              migrateSavedRun(parsedRun),
+              loadedRegistry,
+            );
             const defaultProfile = createProfileRecord(
               loadedRun,
               loadedRun.player.name,
               'default-profile',
+            );
+            loadedRegistry = extractUniverseMediaRegistry(
+              [defaultProfile],
+              loadedRegistry,
+              defaultProfile.id,
             );
             loadedStore = {
               activeProfileId: defaultProfile.id,
@@ -417,6 +551,7 @@ export default function StatusPulseApp() {
           }
         }
       }
+      persistUniverseMediaRegistry(loadedRegistry);
     } catch {
       // Ignore corrupt localStorage entries gracefully
     }
@@ -469,7 +604,7 @@ export default function StatusPulseApp() {
         });
       }
     });
-  }, []);
+  }, [persistUniverseMediaRegistry, readStoredUniverseMedia]);
 
   // Keep a live view of profiles where the active profile always reflects in-memory gameState
   const effectiveProfileStore = useMemo<ProfileStoreState>(() => {
@@ -486,9 +621,13 @@ export default function StatusPulseApp() {
     const upserted = upsertProfileInList(profileStore.profiles, updatedProfile);
     return {
       ...profileStore,
-      profiles: propagateUniverseMediaAcrossProfiles(upserted, activeId),
+      profiles: propagateUniverseMediaAcrossProfiles(
+        upserted,
+        activeId,
+        sharedUniverseMedia,
+      ),
     };
-  }, [gameState, profileStore]);
+  }, [gameState, profileStore, sharedUniverseMedia]);
 
   // Automatically save every gameState update to localStorage & active profile slot immediately
   useEffect(() => {
@@ -498,7 +637,6 @@ export default function StatusPulseApp() {
     try {
       const nowIso = fromCloud && gameState.updatedAt ? gameState.updatedAt : new Date().toISOString();
       const updated = fromCloud ? gameState : { ...gameState, updatedAt: nowIso };
-      localStorage.setItem(STORAGE_KEY_RUN, JSON.stringify(updated));
 
       const currentStore = profileStoreRef.current;
       const targetId = currentStore.activeProfileId || 'default-profile';
@@ -510,7 +648,16 @@ export default function StatusPulseApp() {
         gameState: updated,
       };
       const upserted = upsertProfileInList(currentStore.profiles, nextProfile);
-      const propagatedProfiles = propagateUniverseMediaAcrossProfiles(upserted, targetId);
+      const registry = extractUniverseMediaRegistry(
+        upserted,
+        sharedUniverseMediaRef.current,
+        targetId,
+      );
+      const propagatedProfiles = propagateUniverseMediaAcrossProfiles(
+        upserted,
+        targetId,
+        registry,
+      );
       const nextStore: ProfileStoreState = {
         ...currentStore,
         activeProfileId: targetId,
@@ -519,16 +666,18 @@ export default function StatusPulseApp() {
       };
       profileStoreRef.current = nextStore;
       setProfileStore(nextStore);
-      savedRunRef.current = updated;
-      setSavedRun(updated);
-      localStorage.setItem(STORAGE_KEY_PROFILES, JSON.stringify(nextStore));
+      const syncedActive =
+        propagatedProfiles.find((p) => p.id === targetId)?.gameState ?? updated;
+      savedRunRef.current = syncedActive;
+      setSavedRun(syncedActive);
+      writeProfileStoreQuotaSafe(nextStore, syncedActive);
       if (!fromCloud) {
         hasDirtyLocalChangesRef.current = true;
       }
     } catch {
       // Ignore quota errors
     }
-  }, [gameState, hydrated]);
+  }, [gameState, hydrated, writeProfileStoreQuotaSafe]);
 
   const handleTokenExpired = useCallback(
     (reconnectFn: () => void) => {
@@ -588,7 +737,11 @@ export default function StatusPulseApp() {
     return {
       ...baseStore,
       activeProfileId: activeId,
-      profiles: propagateUniverseMediaAcrossProfiles(upserted, activeId),
+      profiles: propagateUniverseMediaAcrossProfiles(
+        upserted,
+        activeId,
+        sharedUniverseMediaRef.current,
+      ),
       updatedAt: storeUpdatedAt,
     };
   }, []);
@@ -618,9 +771,15 @@ export default function StatusPulseApp() {
         ...p,
         gameState: migrateSavedRun(p.gameState),
       }));
+      const mergedRegistry = extractUniverseMediaRegistry(
+        rawMigratedProfiles,
+        sharedUniverseMediaRef.current,
+        nextStore.activeProfileId,
+      );
       const migratedProfiles = propagateUniverseMediaAcrossProfiles(
         rawMigratedProfiles,
         nextStore.activeProfileId,
+        mergedRegistry,
       );
       const migratedStore: ProfileStoreState = {
         ...nextStore,
@@ -637,11 +796,6 @@ export default function StatusPulseApp() {
       if (activeProfile) {
         savedRunRef.current = activeProfile.gameState;
         setSavedRun(activeProfile.gameState);
-        try {
-          localStorage.setItem(STORAGE_KEY_RUN, JSON.stringify(activeProfile.gameState));
-        } catch {
-          // Ignore quota errors
-        }
         if (options?.openRun || (options?.updateActiveRun && gameStateRef.current)) {
           isApplyingCloudRunRef.current = true;
           gameStateRef.current = activeProfile.gameState;
@@ -650,11 +804,6 @@ export default function StatusPulseApp() {
       } else {
         savedRunRef.current = null;
         setSavedRun(null);
-        try {
-          localStorage.removeItem(STORAGE_KEY_RUN);
-        } catch {
-          // Ignore storage errors
-        }
         if (gameStateRef.current) {
           isApplyingCloudRunRef.current = true;
           gameStateRef.current = null;
@@ -662,13 +811,9 @@ export default function StatusPulseApp() {
         }
       }
 
-      try {
-        localStorage.setItem(STORAGE_KEY_PROFILES, JSON.stringify(migratedStore));
-      } catch {
-        // Ignore quota errors
-      }
+      writeProfileStoreQuotaSafe(migratedStore, activeProfile?.gameState ?? null);
     },
-    [],
+    [writeProfileStoreQuotaSafe],
   );
 
   const runSerializedSync = useCallback(async (task: () => Promise<boolean>): Promise<boolean> => {
@@ -708,12 +853,18 @@ export default function StatusPulseApp() {
       }
 
       const nowIso = new Date().toISOString();
+      const sharedRegistry = extractUniverseMediaRegistry(
+        store.profiles,
+        sharedUniverseMediaRef.current,
+        store.activeProfileId,
+      );
       const payload: CloudSavePayload = {
         version: 2,
         updatedAt: store.updatedAt || currentRun?.updatedAt || nowIso,
         activeProfileId: store.activeProfileId,
         profiles: store.profiles,
         deletedProfileIds: store.deletedProfileIds,
+        sharedUniverseMedia: sharedRegistry,
         gameState: currentRun ? { ...currentRun, updatedAt: currentRun.updatedAt || nowIso } : null,
         customUniverses: customList,
       };
@@ -1280,16 +1431,7 @@ export default function StatusPulseApp() {
     setProfileStore(nextStore);
     savedRunRef.current = activeRun;
     setSavedRun(activeRun);
-    try {
-      localStorage.setItem(STORAGE_KEY_PROFILES, JSON.stringify(nextStore));
-      if (activeRun) {
-        localStorage.setItem(STORAGE_KEY_RUN, JSON.stringify(activeRun));
-      } else {
-        localStorage.removeItem(STORAGE_KEY_RUN);
-      }
-    } catch {
-      // Ignore quota errors
-    }
+    writeProfileStoreQuotaSafe(nextStore, activeRun);
   };
 
   const prependPlayerGalleryPhoto = (
@@ -1311,16 +1453,35 @@ export default function StatusPulseApp() {
     playerAvatar: string;
     profileName?: string;
   }) => {
-    const fresh = createInitialGameState({
+    const currentStore = buildSyncedProfileStore();
+    // Build authoritative media registry from ALL existing profiles + persisted registry
+    // BEFORE introducing the newly minted profile so custom NPC avatars ALWAYS carry over!
+    const existingProfilesPool: SaveProfile[] = [...currentStore.profiles];
+    if (savedRunRef.current && !existingProfilesPool.some((p) => p.gameState === savedRunRef.current)) {
+      existingProfilesPool.push(
+        createProfileRecord(savedRunRef.current, savedRunRef.current.player.name, '__saved_run__'),
+      );
+    }
+    const existingRegistry = extractUniverseMediaRegistry(
+      existingProfilesPool,
+      readStoredUniverseMedia(),
+      currentStore.activeProfileId,
+    );
+
+    const rawFresh = createInitialGameState({
       ...params,
       existingCustomUniverses: customUniverses,
     });
-    const currentStore = buildSyncedProfileStore();
-    const newProfile = createProfileRecord(fresh, params.profileName || fresh.player.name);
+    const hydratedFresh = applyUniverseMediaRegistryToGameState(rawFresh, existingRegistry);
+    const newProfile = createProfileRecord(
+      hydratedFresh,
+      params.profileName || hydratedFresh.player.name,
+    );
     const upserted = upsertProfileInList(currentStore.profiles, newProfile);
     const propagated = propagateUniverseMediaAcrossProfiles(
       upserted,
-      currentStore.activeProfileId || newProfile.id,
+      currentStore.activeProfileId,
+      existingRegistry,
     );
     const hydratedNewProfile = propagated.find((p) => p.id === newProfile.id) ?? newProfile;
     const nextStore: ProfileStoreState = {
@@ -1351,8 +1512,16 @@ export default function StatusPulseApp() {
     if (!target) return;
 
     const nowIso = new Date().toISOString();
+    const latestRegistry = extractUniverseMediaRegistry(
+      currentStore.profiles,
+      readStoredUniverseMedia(),
+      currentStore.activeProfileId,
+    );
     const switchedStore = switchProfileInStore(currentStore, profileId, nowIso);
-    const migratedRun = migrateSavedRun(target.gameState);
+    const migratedRun = applyUniverseMediaRegistryToGameState(
+      migrateSavedRun(target.gameState),
+      latestRegistry,
+    );
 
     clearUndoStack();
     pendingImmediateSyncRef.current = true;
@@ -2460,10 +2629,12 @@ export default function StatusPulseApp() {
             const targetAuthor = target
               ? gameState.characters.find((c) => c.id === target.authorId)
               : undefined;
+            const cleanText = sanitizeAiCommentText(rawC.text, targetAuthor?.handle);
+            if (!cleanText) continue;
             comments.push({
               id: `pulse-cmt-${Date.now()}-${pIdx}-${cIdx}`,
               authorId: rawC.authorId,
-              text: rawC.text,
+              text: cleanText,
               timestamp: 'Just now',
               replyToCommentId: target?.id,
               replyToHandle: targetAuthor?.handle,
@@ -2670,10 +2841,12 @@ export default function StatusPulseApp() {
             const targetAuthor = target
               ? gameState.characters.find((c) => c.id === target.authorId)
               : undefined;
+            const cleanText = sanitizeAiCommentText(rawC.text, targetAuthor?.handle);
+            if (!cleanText) continue;
             comments.push({
               id: `nd-cmt-${Date.now()}-${pIdx}-${cIdx}`,
               authorId: rawC.authorId,
-              text: rawC.text,
+              text: cleanText,
               timestamp: 'Just now',
               replyToCommentId: target?.id,
               replyToHandle: targetAuthor?.handle,
@@ -2905,6 +3078,37 @@ export default function StatusPulseApp() {
     pendingImmediateSyncRef.current = true;
     hasDirtyLocalChangesRef.current = true;
     const nowIso = new Date().toISOString();
+
+    // Immediately record any customized NPC avatar / gallery photo into the shared Universe registry
+    const currentGs = gameStateRef.current;
+    if (currentGs && !updated.isPlayer && updated.id !== currentGs.player.id) {
+      const universeId = currentGs.activeUniverseId || 'default';
+      const prevReg = readStoredUniverseMedia();
+      const nextAvatars = { ...(prevReg.npcAvatarsByUniverse[universeId] ?? {}) };
+      if (isCustomMediaUrl(updated.avatar)) {
+        nextAvatars[updated.id] = updated.avatar.trim();
+        if (updated.handle) {
+          nextAvatars[`handle:${updated.handle.trim().toLowerCase()}`] = updated.avatar.trim();
+        }
+      }
+      const nextGalleries = { ...(prevReg.npcGalleriesByUniverse[universeId] ?? {}) };
+      if (Array.isArray(updated.galleryPhotos) && updated.galleryPhotos.length > 0) {
+        nextGalleries[updated.id] = updated.galleryPhotos.filter((u) => isCustomMediaUrl(u));
+      }
+      persistUniverseMediaRegistry({
+        ...prevReg,
+        npcAvatarsByUniverse: {
+          ...prevReg.npcAvatarsByUniverse,
+          [universeId]: nextAvatars,
+        },
+        npcGalleriesByUniverse: {
+          ...prevReg.npcGalleriesByUniverse,
+          [universeId]: nextGalleries,
+        },
+        updatedAt: nowIso,
+      });
+    }
+
     setGameState((prev) => {
       if (!prev) return prev;
       if (updated.id === prev.player.id || updated.isPlayer) {
@@ -3009,8 +3213,9 @@ export default function StatusPulseApp() {
     pushToast('Character Added', `${newChar.name} joined ${activeUniverse.name}.`, 'positive');
   };
 
-  const handleSelectDmThread = (characterId: string) => {
+  const handleSelectDmThread = (characterId: string | null) => {
     setSelectedDmCharId(characterId);
+    if (!characterId) return;
     setGameState((prev) => {
       if (!prev) return prev;
       return {
@@ -3607,7 +3812,7 @@ export default function StatusPulseApp() {
           )}
 
           {activeTab === 'dms' && (
-            <div className="px-2 py-2.5 sm:px-0 sm:py-0">
+            <div className="px-0 py-0">
               <DMsView
                 player={gameState.player}
                 characters={gameState.characters}

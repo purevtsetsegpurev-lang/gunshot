@@ -19,6 +19,7 @@ import {
   formatCompactNumber,
   getCommentThreadSlice,
   isSafeImageUrl,
+  sanitizeAiCommentText,
 } from '@/lib/game-rules';
 import { compressImageFile } from '@/lib/image-compression';
 import AvatarImage from './AvatarImage';
@@ -64,7 +65,11 @@ export default function FeedPostCard({
 
   const visibleComments = post.comments.filter((comment) => {
     const cAuthor = resolveAuthor(comment.authorId);
-    return Boolean(cAuthor && !cAuthor.isBlocked);
+    if (!cAuthor || cAuthor.isBlocked) return false;
+    if (comment.image || comment.authorId === player.id || comment.authorId === 'player') {
+      return true;
+    }
+    return sanitizeAiCommentText(comment.text, comment.replyToHandle) !== null;
   });
 
   const { displayed: displayedComments, remainingCount, nextBatchSize } =
@@ -499,55 +504,67 @@ export default function FeedPostCard({
                 <p className="text-[11px] font-medium text-rose-400">{replyImageError}</p>
               )}
 
-              <div className="flex items-center gap-1.5 sm:gap-2">
-                <AvatarImage
-                  src={player.avatar}
-                  name={player.name}
-                  sizeClass="h-8 w-8 ring-1 ring-white/[0.16] shrink-0"
-                />
-                <input
-                  type="text"
+              <div className="space-y-2 rounded-2xl border border-white/[0.12] bg-[#09090B] p-2.5">
+                <textarea
+                  rows={2}
                   value={replyText}
                   onChange={(e) => setReplyText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                      e.preventDefault();
+                      if (replyText.trim() || replyImage) {
+                        handleReplySubmit(e as unknown as React.FormEvent);
+                      }
+                    }
+                  }}
                   placeholder={
                     replyTargetHandle
                       ? `Replying to ${replyTargetHandle}...`
-                      : 'Post your reply or photo...'
+                      : 'Write your reply or attach a photo...'
                   }
                   aria-label="Reply to post"
-                  className="min-w-0 flex-1 rounded-full border border-white/[0.12] bg-[#09090B] px-3.5 py-2 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:border-sky-400/70 focus:outline-none"
+                  className="block w-full min-h-[58px] resize-y rounded-xl border border-white/[0.08] bg-black px-3.5 py-2.5 text-base sm:text-sm leading-relaxed text-white placeholder:text-zinc-500 focus:border-sky-400/70 focus:outline-none"
                 />
-                <label
-                  title="Upload photo to comment"
-                  aria-label="Upload photo to comment"
-                  className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/[0.12] bg-zinc-900 text-sky-400 hover:border-sky-400/60 hover:bg-zinc-800"
-                >
-                  <ImagePlus className="h-4 w-4" />
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleFileChange}
-                    className="sr-only"
-                  />
-                </label>
-                <button
-                  type="button"
-                  onClick={() => setShowUrlInput((v) => !v)}
-                  title="Paste image URL"
-                  aria-label="Paste comment image URL"
-                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/[0.12] bg-zinc-900 text-zinc-300 hover:border-sky-400/60 hover:text-white"
-                >
-                  <Link2 className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="submit"
-                  disabled={!replyText.trim() && !replyImage}
-                  aria-label="Send reply"
-                  className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full bg-[#1D9BF0] px-3.5 text-xs font-bold text-white hover:bg-[#1A8CD8] disabled:opacity-40"
-                >
-                  <Send className="h-3.5 w-3.5" />
-                  <span>Reply</span>
-                </button>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <AvatarImage
+                      src={player.avatar}
+                      name={player.name}
+                      sizeClass="h-7 w-7 ring-1 ring-white/[0.16] shrink-0"
+                    />
+                    <label
+                      title="Upload photo to comment"
+                      aria-label="Upload photo to comment"
+                      className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/[0.12] bg-zinc-900 text-sky-400 hover:border-sky-400/60 hover:bg-zinc-800"
+                    >
+                      <ImagePlus className="h-4 w-4" />
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleFileChange}
+                        className="sr-only"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setShowUrlInput((v) => !v)}
+                      title="Paste image URL"
+                      aria-label="Paste comment image URL"
+                      className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/[0.12] bg-zinc-900 text-zinc-300 hover:border-sky-400/60 hover:text-white"
+                    >
+                      <Link2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={!replyText.trim() && !replyImage}
+                    aria-label="Send reply"
+                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-[#1D9BF0] px-4 text-xs font-bold text-white hover:bg-[#1A8CD8] disabled:opacity-40"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    <span>Reply</span>
+                  </button>
+                </div>
               </div>
             </form>
           )}

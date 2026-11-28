@@ -661,3 +661,94 @@ test('propagateUniverseMediaAcrossProfiles shares saved player photos across all
     ),
   );
 });
+
+test('newly created Harry Potter profile inherits custom NPC avatars from older Blair Waldorf profile over built-in portrait seeds', async () => {
+  const {
+    applyUniverseMediaRegistryToGameState,
+    createProfileRecord,
+    extractUniverseMediaRegistry,
+    propagateUniverseMediaAcrossProfiles,
+  } = await import('./google-drive-sync');
+
+  const blairOld = makeMinimalGameState('2026-11-28T10:00:00.000Z');
+  blairOld.player.name = 'Blair Waldorf';
+  blairOld.characters = [
+    {
+      id: 'hp-draco',
+      name: 'Draco Malfoy',
+      handle: '@draco.malfoy',
+      role: 'Slytherin Prefect',
+      bio: 'Pure-blood heir.',
+      avatar: 'data:image/jpeg;base64,/9j/customDracoPhoto',
+      personality: 'Sharp',
+      isNewsAccount: false,
+      followers: 5000,
+      reputation: 90,
+      relationshipScore: 25,
+      specialDynamic: 'Rivals',
+      dmFrequency: 'high',
+    },
+    {
+      id: 'hp-harry',
+      name: 'Harry Potter',
+      handle: '@hp.seeker',
+      role: 'Gryffindor Seeker',
+      bio: 'Quidditch captain.',
+      avatar: 'https://i.pinimg.com/originals/99/88/77/custom-harry.jpg',
+      personality: 'Loyal',
+      isNewsAccount: false,
+      followers: 6000,
+      reputation: 92,
+      relationshipScore: 15,
+      specialDynamic: 'Friends',
+      dmFrequency: 'medium',
+    },
+  ];
+  const blairProfile = createProfileRecord(blairOld, 'Blair Waldorf', 'prof-blair');
+
+  // Newly created HP profile has a NEWER timestamp and built-in /images/portrait_* default avatars
+  const freshNewRun = makeMinimalGameState('2026-11-28T14:30:00.000Z');
+  freshNewRun.player.name = 'New Student';
+  freshNewRun.characters = [
+    {
+      ...blairOld.characters[0],
+      avatar: '/images/portrait_draco_genz.jpg',
+      relationshipScore: 0,
+    },
+    {
+      ...blairOld.characters[1],
+      avatar: '/images/portrait_harry_genz.jpg',
+      relationshipScore: 0,
+    },
+  ];
+  // 1. Direct registry extraction & application on creation
+  const registry = extractUniverseMediaRegistry([blairProfile]);
+  const hydratedFresh = applyUniverseMediaRegistryToGameState(freshNewRun, registry);
+  assert.equal(
+    hydratedFresh.characters.find((c) => c.id === 'hp-draco')?.avatar,
+    'data:image/jpeg;base64,/9j/customDracoPhoto',
+  );
+  assert.equal(
+    hydratedFresh.characters.find((c) => c.id === 'hp-harry')?.avatar,
+    'https://i.pinimg.com/originals/99/88/77/custom-harry.jpg',
+  );
+
+  // 2. Propagation across profiles must NOT let newer fresh profile overwrite older Blair custom avatars with default seeds
+  const freshProfile = createProfileRecord(freshNewRun, 'New HP Profile', 'prof-new');
+  const propagated = propagateUniverseMediaAcrossProfiles([blairProfile, freshProfile], 'prof-new');
+  const updatedNew = propagated.find((p) => p.id === 'prof-new')!;
+  const updatedBlair = propagated.find((p) => p.id === 'prof-blair')!;
+  assert.equal(
+    updatedNew.gameState.characters.find((c) => c.id === 'hp-draco')?.avatar,
+    'data:image/jpeg;base64,/9j/customDracoPhoto',
+  );
+  assert.equal(
+    updatedNew.gameState.characters.find((c) => c.id === 'hp-harry')?.avatar,
+    'https://i.pinimg.com/originals/99/88/77/custom-harry.jpg',
+  );
+  assert.equal(
+    updatedBlair.gameState.characters.find((c) => c.id === 'hp-draco')?.avatar,
+    'data:image/jpeg;base64,/9j/customDracoPhoto',
+  );
+});
+

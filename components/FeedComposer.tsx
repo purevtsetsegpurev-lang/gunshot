@@ -434,12 +434,12 @@ export default function FeedComposer({
             </div>
           )}
 
-          <div className="flex items-start gap-3">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-start gap-2.5 sm:gap-3">
             <button
               type="button"
               onClick={() => onOpenAccount(activePostAccount.id)}
               aria-label={`Open ${activePostAccount.name} profile`}
-              className="shrink-0 pt-0.5"
+              className="hidden sm:inline-flex shrink-0 pt-0.5"
             >
               <AvatarImage
                 src={activePostAccount.avatar}
@@ -451,7 +451,7 @@ export default function FeedComposer({
             </button>
             <div className="min-w-0 flex-1">
               <textarea
-                rows={2}
+                rows={3}
                 value={postText}
                 onChange={(e) => setPostText(e.target.value)}
                 placeholder={
@@ -460,7 +460,7 @@ export default function FeedComposer({
                     : `What is happening, ${player.name.split(' ')[0]}?!`
                 }
                 aria-label="Compose status post"
-                className={`w-full resize-none rounded-xl border bg-[#09090B] px-3.5 py-2.5 text-[15px] leading-relaxed text-white placeholder:text-zinc-500 focus:bg-zinc-950 focus:outline-none ${
+                className={`block w-full min-h-[88px] resize-y rounded-xl border bg-[#09090B] px-3.5 py-2.5 text-base sm:text-[15px] leading-relaxed text-white placeholder:text-zinc-500 focus:bg-zinc-950 focus:outline-none ${
                   postAsGossipGirl
                     ? 'border-rose-500/35 focus:border-rose-400'
                     : 'border-white/[0.08] focus:border-sky-400/70'
@@ -775,7 +775,7 @@ export default function FeedComposer({
                   </label>
                   <textarea
                     id="activity-prompt"
-                    rows={2}
+                    rows={3}
                     value={activityPrompt}
                     onChange={(e) => setActivityPrompt(e.target.value)}
                     placeholder={
@@ -783,7 +783,7 @@ export default function FeedComposer({
                         ? 'Describe the scene premise or situation...'
                         : 'Optional: add a quick vibe or leave completely empty and let AI surprise you...'
                     }
-                    className="w-full resize-none rounded-xl border border-white/[0.12] bg-[#09090B] p-3 text-sm text-white placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
+                    className="block w-full min-h-[84px] resize-y rounded-xl border border-white/[0.12] bg-[#09090B] p-3 text-base sm:text-sm leading-relaxed text-white placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
                   />
                 </div>
 
@@ -803,11 +803,11 @@ export default function FeedComposer({
                   </div>
                   <textarea
                     id="your-reaction-input"
-                    rows={2}
+                    rows={3}
                     value={yourReactionInput}
                     onChange={(e) => setYourReactionInput(e.target.value)}
                     placeholder={`Your reaction: write what ${player.name} says and does (e.g. I cross my arms, step closer, and say "Tell me the truth right now.")...`}
-                    className="w-full resize-none rounded-xl border border-white/[0.12] bg-black p-3 text-xs leading-relaxed text-white placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
+                    className="block w-full min-h-[84px] resize-y rounded-xl border border-white/[0.12] bg-black p-3 text-base sm:text-sm leading-relaxed text-white placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
                   />
                 </div>
               </div>
