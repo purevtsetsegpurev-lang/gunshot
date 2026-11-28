@@ -273,3 +273,28 @@ test('curated Pinterest scene matcher strictly aligns with caption text and acti
     CURATED_SCENE_PINS.some((p) => p.universe === 'esports' && p.url === esportsArena),
   );
 });
+
+test('getCommentThreadSlice keeps comments collapsed by default and reveals 5 per batch', async () => {
+  const { getCommentThreadSlice } = await import('./game-rules');
+  const items = Array.from({ length: 13 }, (_, i) => ({ id: i + 1 }));
+
+  const closed = getCommentThreadSlice(items, false, 5);
+  assert.equal(closed.displayed.length, 0);
+  assert.equal(closed.remainingCount, 13);
+
+  const firstPage = getCommentThreadSlice(items, true, 5);
+  assert.equal(firstPage.displayed.length, 5);
+  assert.equal(firstPage.remainingCount, 8);
+  assert.equal(firstPage.nextBatchSize, 5);
+
+  const secondPage = getCommentThreadSlice(items, true, 10);
+  assert.equal(secondPage.displayed.length, 10);
+  assert.equal(secondPage.remainingCount, 3);
+  assert.equal(secondPage.nextBatchSize, 3);
+
+  const thirdPage = getCommentThreadSlice(items, true, 15);
+  assert.equal(thirdPage.displayed.length, 13);
+  assert.equal(thirdPage.remainingCount, 0);
+  assert.equal(thirdPage.nextBatchSize, 0);
+});
+

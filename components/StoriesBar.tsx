@@ -28,9 +28,9 @@ export default function StoriesBar({
   return (
     <section
       aria-label="Stories"
-      className="rounded-2xl border border-[#232634] bg-[#12141C] px-4 py-3.5"
+      className="rounded-2xl border border-[#232634] bg-[#12141C] px-3 py-3 sm:px-4 sm:py-3.5"
     >
-      <div className="no-scrollbar flex items-center gap-4 overflow-x-auto">
+      <div className="no-scrollbar flex items-center gap-3 sm:gap-4 overflow-x-auto">
         {/* Share Story Trigger */}
         <button
           type="button"

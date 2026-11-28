@@ -11,12 +11,26 @@
     font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
     background-color: #09090B;
     color: #F8FAFC;
+    overflow-x: clip;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    -webkit-tap-highlight-color: transparent;
   }
 
   h1, h2, h3, h4, h5, h6, button, input, textarea, select {
     font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  }
+
+  button, a {
+    touch-action: manipulation;
+  }
+
+  @media (max-width: 640px) {
+    input:not([type="file"]):not([type="checkbox"]):not([type="radio"]),
+    textarea,
+    select {
+      font-size: 16px;
+    }
   }
 }
 

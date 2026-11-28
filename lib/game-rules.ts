@@ -290,3 +290,33 @@ export function isSafeImageUrl(url: string): boolean {
     return false;
   }
 }
+
+export const DEFAULT_COMMENT_BATCH_SIZE = 5;
+
+export function getCommentThreadSlice<T>(
+  comments: T[],
+  isOpen: boolean,
+  visibleLimit: number = DEFAULT_COMMENT_BATCH_SIZE,
+  batchSize: number = DEFAULT_COMMENT_BATCH_SIZE,
+): {
+  displayed: T[];
+  remainingCount: number;
+  nextBatchSize: number;
+} {
+  if (!isOpen || comments.length === 0) {
+    return {
+      displayed: [],
+      remainingCount: comments.length,
+      nextBatchSize: Math.min(batchSize, comments.length),
+    };
+  }
+  const safeLimit = Math.max(1, visibleLimit);
+  const displayed = comments.slice(0, safeLimit);
+  const remainingCount = Math.max(0, comments.length - displayed.length);
+  return {
+    displayed,
+    remainingCount,
+    nextBatchSize: Math.min(batchSize, remainingCount),
+  };
+}
+

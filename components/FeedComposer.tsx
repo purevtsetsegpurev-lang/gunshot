@@ -170,17 +170,17 @@ export default function FeedComposer({
   return (
     <section
       aria-label="Feed composer"
-      className="rounded-2xl border border-[#232634] bg-[#12141C] p-4 sm:p-5"
+      className="rounded-2xl border border-[#232634] bg-[#12141C] p-3.5 sm:p-5"
     >
       {/* POST vs ACTIVITY Tabs */}
-      <div className="mb-4 flex items-center justify-between gap-4 border-b border-[#232634] pb-3">
+      <div className="mb-3.5 sm:mb-4 flex flex-wrap items-center justify-between gap-2 sm:gap-4 border-b border-[#232634] pb-3">
         <div role="tablist" aria-label="Composer mode" className="inline-flex rounded-xl bg-[#181B26] p-1">
           <button
             type="button"
             role="tab"
             aria-selected={tab === 'post'}
             onClick={() => setTab('post')}
-            className={`min-h-[36px] rounded-lg px-4 py-1.5 text-xs font-bold tracking-wide transition-colors whitespace-nowrap ${
+            className={`min-h-[36px] rounded-lg px-3.5 sm:px-4 py-1.5 text-xs font-bold tracking-wide transition-colors whitespace-nowrap ${
               tab === 'post'
                 ? 'bg-white text-zinc-950 shadow-sm'
                 : 'text-[#94A3B8] hover:text-white'
@@ -193,7 +193,7 @@ export default function FeedComposer({
             role="tab"
             aria-selected={tab === 'activity'}
             onClick={() => setTab('activity')}
-            className={`min-h-[36px] rounded-lg px-4 py-1.5 text-xs font-bold tracking-wide transition-colors whitespace-nowrap ${
+            className={`min-h-[36px] rounded-lg px-3.5 sm:px-4 py-1.5 text-xs font-bold tracking-wide transition-colors whitespace-nowrap ${
               tab === 'activity'
                 ? 'bg-white text-zinc-950 shadow-sm'
                 : 'text-[#94A3B8] hover:text-white'
@@ -202,8 +202,8 @@ export default function FeedComposer({
             ACTIVITY
           </button>
         </div>
-        <span className="text-xs text-[#94A3B8] whitespace-nowrap">
-          Unlimited · No energy limits
+        <span className="text-[11px] sm:text-xs text-[#94A3B8] whitespace-nowrap">
+          Unlimited actions
         </span>
       </div>
 

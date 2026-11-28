@@ -167,25 +167,25 @@ export default function DMsView({
         </aside>
 
         {/* Right Active Thread */}
-        <section className="flex h-[600px] flex-col rounded-2xl border border-[#232634] bg-[#12141C] lg:col-span-8">
+        <section className="flex h-[480px] sm:h-[600px] flex-col rounded-2xl border border-[#232634] bg-[#12141C] lg:col-span-8">
           {activeCharacter ? (
             <>
-              <div className="flex items-center justify-between border-b border-[#232634] px-5 py-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#232634] px-3.5 py-3 sm:px-5 sm:py-3.5">
                 <button
                   type="button"
                   onClick={() => onOpenAccount(activeCharacter.id)}
-                  className="group flex items-center gap-3 text-left"
+                  className="group flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3 text-left"
                 >
                   <AvatarImage
                     src={activeCharacter.avatar}
                     name={activeCharacter.name}
-                    sizeClass="h-10 w-10 ring-1 ring-[#2A2E3F]"
+                    sizeClass="h-10 w-10 ring-1 ring-[#2A2E3F] shrink-0"
                   />
-                  <div>
-                    <p className="text-sm font-bold text-[#F8FAFC] group-hover:underline">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-bold text-[#F8FAFC] group-hover:underline">
                       {activeCharacter.name}
                     </p>
-                    <p className="text-xs text-[#94A3B8] tabular-nums">
+                    <p className="truncate text-[11px] sm:text-xs text-[#94A3B8] tabular-nums">
                       {activeCharacter.handle} · {getDynamicEmoji(activeCharacter.specialDynamic)}{' '}
                       {activeCharacter.specialDynamic} ·{' '}
                       {getRelationshipTierInfo(activeCharacter.relationshipScore).emoji}{' '}
@@ -200,7 +200,7 @@ export default function DMsView({
                     <button
                       type="button"
                       onClick={() => onToggleBlock(activeCharacter.id)}
-                      className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-semibold whitespace-nowrap ${
+                      className={`inline-flex min-h-[36px] items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-semibold whitespace-nowrap ${
                         activeCharacter.isBlocked
                           ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
                           : 'border-rose-500/35 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20'
@@ -222,14 +222,14 @@ export default function DMsView({
                   <button
                     type="button"
                     onClick={() => onOpenAccount(activeCharacter.id)}
-                    className="rounded-xl border border-[#2A2E3F] bg-[#181B26] px-3 py-1.5 text-xs font-semibold text-[#F8FAFC] hover:border-[#3D435C] whitespace-nowrap"
+                    className="min-h-[36px] rounded-xl border border-[#2A2E3F] bg-[#181B26] px-3 py-1.5 text-xs font-semibold text-[#F8FAFC] hover:border-[#3D435C] whitespace-nowrap"
                   >
                     View Profile
                   </button>
                 </div>
               </div>
 
-              <div className="flex-1 space-y-3 overflow-y-auto p-5">
+              <div className="flex-1 space-y-3 overflow-y-auto p-3.5 sm:p-5">
                 {!activeThread || activeThread.messages.length === 0 ? (
                   <div className="flex h-full flex-col items-center justify-center text-center">
                     <MessageCircle className="h-8 w-8 text-[#64748B]" />
@@ -287,7 +287,7 @@ export default function DMsView({
               ) : (
                 <form
                   onSubmit={handleSend}
-                  className="flex items-center gap-2 border-t border-[#232634] p-4"
+                  className="flex items-center gap-2 border-t border-[#232634] p-3 sm:p-4"
                 >
                   <input
                     type="text"
@@ -295,12 +295,12 @@ export default function DMsView({
                     onChange={(e) => setMessageText(e.target.value)}
                     placeholder={`Write a DM to ${activeCharacter.name}...`}
                     aria-label="Direct message input"
-                    className="flex-1 rounded-xl border border-[#2A2E3F] bg-[#0D0F15] px-4 py-2.5 text-sm text-[#F8FAFC] placeholder:text-[#64748B] focus:border-indigo-400 focus:outline-none"
+                    className="min-w-0 flex-1 rounded-xl border border-[#2A2E3F] bg-[#0D0F15] px-3.5 py-2.5 text-sm text-[#F8FAFC] placeholder:text-[#64748B] focus:border-indigo-400 focus:outline-none"
                   />
                   <button
                     type="submit"
                     disabled={sending || !messageText.trim()}
-                    className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-white px-5 py-2 text-xs font-bold text-zinc-950 hover:bg-zinc-200 disabled:opacity-40"
+                    className="inline-flex min-h-[42px] shrink-0 items-center gap-2 rounded-xl bg-white px-4 sm:px-5 py-2 text-xs font-bold text-zinc-950 hover:bg-zinc-200 disabled:opacity-40"
                   >
                     <Send className="h-3.5 w-3.5" />
                     <span>{sending ? 'Sending...' : 'Send'}</span>

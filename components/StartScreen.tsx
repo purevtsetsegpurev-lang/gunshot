@@ -110,8 +110,8 @@ export default function StartScreen({
     <div className="min-h-screen bg-[#09090B] text-[#F8FAFC]">
       {/* Clean 3-Zone Top Bar */}
       <header className="border-b border-[#232634] bg-[#09090B]/95 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-8 px-4 sm:px-6">
-          <span className="text-lg font-bold tracking-tight text-[#F8FAFC] whitespace-nowrap shrink-0">
+        <div className="mx-auto flex h-14 sm:h-16 max-w-7xl items-center justify-between gap-3 sm:gap-8 px-3.5 sm:px-6">
+          <span className="text-base sm:text-lg font-bold tracking-tight text-[#F8FAFC] whitespace-nowrap shrink-0">
             STATUS: PULSE
           </span>
           <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-[#94A3B8]">
@@ -125,7 +125,7 @@ export default function StartScreen({
               Protagonist
             </a>
           </nav>
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             {googleUser && (
               <div className="hidden sm:flex items-center gap-2 rounded-xl border border-[#232634] bg-[#12141C] px-3 py-1.5 text-xs">
                 <AvatarImage
@@ -145,16 +145,16 @@ export default function StartScreen({
               <button
                 type="button"
                 onClick={onContinueSaved}
-                className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-white px-4 py-2 text-xs font-bold text-zinc-950 hover:bg-zinc-200 whitespace-nowrap shrink-0"
+                className="inline-flex min-h-[38px] sm:min-h-[40px] items-center gap-1.5 rounded-xl bg-white px-3 sm:px-4 py-2 text-xs font-bold text-zinc-950 hover:bg-zinc-200 whitespace-nowrap shrink-0"
               >
                 <Play className="h-3.5 w-3.5" />
-                <span>Continue Saved Run</span>
+                <span>Continue Run</span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={onOpenCreateUniverse}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#2A2E3F] bg-[#12141C] px-4 py-2 text-xs font-semibold text-[#F8FAFC] hover:border-[#3D435C] whitespace-nowrap shrink-0"
+                className="inline-flex min-h-[38px] sm:min-h-[40px] items-center gap-1.5 rounded-xl border border-[#2A2E3F] bg-[#12141C] px-3 sm:px-4 py-2 text-xs font-semibold text-[#F8FAFC] hover:border-[#3D435C] whitespace-nowrap shrink-0"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>Create Universe</span>
@@ -164,10 +164,10 @@ export default function StartScreen({
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:py-10 space-y-10">
+      <main className="mx-auto max-w-7xl px-3.5 py-5 sm:px-6 sm:py-8 lg:py-10 space-y-7 sm:space-y-10">
         {/* Hero Split */}
-        <section className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-12">
-          <div className="flex flex-col justify-between rounded-2xl border border-[#232634] bg-[#12141C] p-7 sm:p-9 lg:col-span-7">
+        <section className="grid grid-cols-1 items-stretch gap-5 sm:gap-6 lg:grid-cols-12">
+          <div className="flex flex-col justify-between rounded-2xl border border-[#232634] bg-[#12141C] p-5 sm:p-9 lg:col-span-7">
             <div>
               <p className="text-xs font-semibold text-indigo-400">
                 AI Social Media & Fandom Life Simulator · Unlimited Actions
@@ -183,16 +183,16 @@ export default function StartScreen({
               </p>
             </div>
 
-            <div className="mt-8 space-y-4">
-              <div className="flex flex-wrap items-center gap-3">
+            <div className="mt-6 sm:mt-8 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 sm:gap-3">
                 {savedRun && (
                   <button
                     type="button"
                     onClick={onContinueSaved}
-                    className="inline-flex min-h-[46px] items-center gap-2.5 rounded-xl bg-white px-5 py-3 text-sm font-bold text-zinc-950 hover:bg-zinc-200"
+                    className="inline-flex min-h-[46px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-bold text-zinc-950 hover:bg-zinc-200"
                   >
-                    <Play className="h-4 w-4" />
-                    <span>
+                    <Play className="h-4 w-4 shrink-0" />
+                    <span className="truncate">
                       Continue Saved Run (Day {savedRun.dayNumber} ·{' '}
                       {formatCompactNumber(savedRun.player.followers)} followers)
                     </span>
@@ -200,7 +200,7 @@ export default function StartScreen({
                 )}
                 <a
                   href="#setup"
-                  className={`inline-flex min-h-[46px] items-center gap-2 rounded-xl px-5 py-3 text-sm font-bold transition-colors ${
+                  className={`inline-flex min-h-[46px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-bold transition-colors ${
                     savedRun
                       ? 'border border-[#2A2E3F] bg-[#181B26] text-[#F8FAFC] hover:border-[#3D435C]'
                       : 'bg-white text-zinc-950 hover:bg-zinc-200'
@@ -212,7 +212,7 @@ export default function StartScreen({
               </div>
 
               {/* Google Cloud Sync & Play Offline / Local Save Bar */}
-              <div className="flex flex-wrap items-center gap-2.5 border-t border-[#232634] pt-4">
+              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 border-t border-[#232634] pt-4">
                 {googleUser ? (
                   <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-emerald-500/30 bg-[#0D1614] px-3.5 py-2 text-xs">
                     <AvatarImage
@@ -220,7 +220,7 @@ export default function StartScreen({
                       name={googleUser.name}
                       sizeClass="h-6 w-6"
                     />
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <p className="font-semibold text-[#F8FAFC] truncate max-w-[180px]">
                         {googleUser.name}
                       </p>
@@ -256,7 +256,7 @@ export default function StartScreen({
                     type="button"
                     onClick={onSignInGoogle}
                     disabled={isGoogleAuthLoading}
-                    className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-[#2E354D] bg-[#161B2B] px-4 py-2 text-xs font-bold text-[#F8FAFC] transition-colors hover:border-indigo-400/70 hover:bg-[#1B2236] disabled:opacity-60"
+                    className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl border border-[#2E354D] bg-[#161B2B] px-4 py-2 text-xs font-bold text-[#F8FAFC] transition-colors hover:border-indigo-400/70 hover:bg-[#1B2236] disabled:opacity-60"
                   >
                     {isGoogleAuthLoading ? (
                       <RefreshCw className="h-3.5 w-3.5 animate-spin text-indigo-400" />
@@ -275,7 +275,7 @@ export default function StartScreen({
                   <button
                     type="button"
                     onClick={onContinueSaved}
-                    className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-[#2A2E3F] bg-[#0D0F15] px-4 py-2 text-xs font-semibold text-[#CBD5E1] transition-colors hover:border-[#3D435C] hover:text-[#F8FAFC]"
+                    className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl border border-[#2A2E3F] bg-[#0D0F15] px-4 py-2 text-xs font-semibold text-[#CBD5E1] transition-colors hover:border-[#3D435C] hover:text-[#F8FAFC]"
                   >
                     <HardDrive className="h-3.5 w-3.5 text-[#94A3B8]" />
                     <span>Play Offline / Local Save</span>
@@ -283,7 +283,7 @@ export default function StartScreen({
                 ) : (
                   <a
                     href="#setup"
-                    className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-[#2A2E3F] bg-[#0D0F15] px-4 py-2 text-xs font-semibold text-[#CBD5E1] transition-colors hover:border-[#3D435C] hover:text-[#F8FAFC]"
+                    className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl border border-[#2A2E3F] bg-[#0D0F15] px-4 py-2 text-xs font-semibold text-[#CBD5E1] transition-colors hover:border-[#3D435C] hover:text-[#F8FAFC]"
                   >
                     <HardDrive className="h-3.5 w-3.5 text-[#94A3B8]" />
                     <span>Play Offline / Local Save</span>
@@ -516,7 +516,7 @@ export default function StartScreen({
               <div className="flex justify-end pt-1">
                 <button
                   type="submit"
-                  className="inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-white px-6 py-3 text-sm font-bold text-zinc-950 hover:bg-zinc-200"
+                  className="inline-flex min-h-[46px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-white px-6 py-3 text-sm font-bold text-zinc-950 hover:bg-zinc-200"
                 >
                   <span>Enter {selectedUniverse.name}</span>
                   <ArrowRight className="h-4 w-4" />

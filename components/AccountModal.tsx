@@ -236,7 +236,7 @@ export default function AccountModal({
       >
       <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#232634] bg-[#12141C] shadow-2xl">
         {/* Header Bar */}
-        <div className="flex items-center justify-between border-b border-[#232634] px-6 py-4">
+        <div className="flex items-center justify-between border-b border-[#232634] px-4 py-3.5 sm:px-6 sm:py-4">
           <div>
             <h2 className="text-base font-bold text-[#F8FAFC]">
               {isPlayer
@@ -258,7 +258,7 @@ export default function AccountModal({
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 sm:space-y-6">
           {/* Profile Identity */}
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div className="flex items-start gap-4">
@@ -654,7 +654,7 @@ export default function AccountModal({
                           </span>
                         </div>
 
-                        <div className="flex flex-1 items-center gap-2 min-w-0">
+                        <div className="flex flex-wrap flex-1 items-center gap-2 min-w-0">
                           <input
                             type="url"
                             value={galleryPhotos[slotIdx] ?? ''}
@@ -781,7 +781,7 @@ export default function AccountModal({
               <p className="text-xs font-medium text-rose-400">{galleryError}</p>
             )}
 
-            <div className="grid grid-cols-5 gap-2.5">
+            <div className="grid grid-cols-5 gap-1.5 sm:gap-2.5">
               {activeGalleryPhotos.map((photoUrl, idx) => (
                 <button
                   key={idx}

@@ -47,9 +47,9 @@ export default function CastManager({
   });
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {/* Career & Game Mode Settings */}
-      <section className="rounded-2xl border border-[#232634] bg-[#12141C] p-6">
+      <section className="rounded-2xl border border-[#232634] bg-[#12141C] p-4 sm:p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3.5">
             <AvatarImage
@@ -119,7 +119,7 @@ export default function CastManager({
       </section>
 
       {/* Cast Directory */}
-      <section className="rounded-2xl border border-[#232634] bg-[#12141C] p-6 space-y-4">
+      <section className="rounded-2xl border border-[#232634] bg-[#12141C] p-4 sm:p-6 space-y-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-lg font-bold text-[#F8FAFC]">
@@ -153,7 +153,7 @@ export default function CastManager({
             />
           </div>
 
-          <div className="inline-flex rounded-xl bg-[#181B26] p-1">
+          <div className="no-scrollbar flex w-full sm:w-auto overflow-x-auto rounded-xl bg-[#181B26] p-1">
             {(
               [
                 { id: 'all', label: 'All' },
@@ -166,7 +166,7 @@ export default function CastManager({
                 key={tab.id}
                 type="button"
                 onClick={() => setFilter(tab.id)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap ${
+                className={`flex-1 sm:flex-initial rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-semibold whitespace-nowrap ${
                   filter === tab.id ? 'bg-white text-zinc-950 shadow-sm' : 'text-[#94A3B8]'
                 }`}
               >

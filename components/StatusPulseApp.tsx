@@ -1838,7 +1838,7 @@ export default function StatusPulseApp() {
         {toasts.length > 0 && (
           <div
             aria-live="polite"
-            className="fixed bottom-5 right-4 z-50 flex w-full max-w-sm flex-col gap-2"
+            className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-3 right-3 sm:left-auto sm:right-4 z-50 flex sm:w-full sm:max-w-sm flex-col gap-2"
           >
             {toasts.map((t) => (
               <div
@@ -1883,7 +1883,7 @@ export default function StatusPulseApp() {
   const newsWires = gameState.characters.filter((c) => c.isNewsAccount && !c.isBlocked);
 
   return (
-    <div className="min-h-screen bg-[#09090B] pb-20 lg:pb-8 text-[#F8FAFC]">
+    <div className="min-h-screen bg-[#09090B] pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-8 text-[#F8FAFC]">
       <TopNav
         activeTab={activeTab}
         onSelectTab={setActiveTab}
@@ -1908,7 +1908,7 @@ export default function StatusPulseApp() {
       {toasts.length > 0 && (
         <div
           aria-live="polite"
-          className="fixed bottom-20 right-4 z-50 flex w-full max-w-sm flex-col gap-2 lg:bottom-5"
+          className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] left-3 right-3 sm:left-auto sm:right-4 z-50 flex sm:w-full sm:max-w-sm flex-col gap-2 lg:bottom-5"
         >
           {toasts.map((t) => (
             <div
@@ -1937,9 +1937,9 @@ export default function StatusPulseApp() {
         </div>
       )}
 
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+      <main className="mx-auto max-w-7xl px-3 py-3.5 sm:px-6 sm:py-6">
         {activeTab === 'feed' && (
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-12">
             {/* Left Sidebar: Status AI Player Card (Followers & Reputation ONLY) + Current Act Quests */}
             <aside className="hidden lg:block lg:col-span-3 space-y-4">
               <div className="rounded-2xl border border-[#232634] bg-[#12141C] p-5">
@@ -2038,7 +2038,72 @@ export default function StatusPulseApp() {
             </aside>
 
             {/* Center Feed Column */}
-            <div className="space-y-4 lg:col-span-6">
+            <div className="space-y-3.5 sm:space-y-4 lg:col-span-6">
+              {/* Compact Mobile Player Stats & Act Strip (shown below lg where sidebars hide) */}
+              <div className="rounded-2xl border border-[#232634] bg-[#12141C] p-3.5 lg:hidden space-y-2.5">
+                <div className="flex items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setAccountModalId(gameState.player.id)}
+                    className="flex min-w-0 items-center gap-2.5 text-left"
+                  >
+                    <AvatarImage
+                      src={gameState.player.avatar}
+                      name={gameState.player.name}
+                      sizeClass="h-10 w-10 ring-1 ring-[#2E3348] shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-[#F8FAFC]">
+                        {gameState.player.name}
+                      </p>
+                      <p className="truncate text-[11px] text-[#94A3B8]">
+                        {gameState.player.handle} · Day {gameState.dayNumber}
+                      </p>
+                    </div>
+                  </button>
+
+                  <div className="flex items-center gap-3 shrink-0 text-right tabular-nums">
+                    <div>
+                      <p className="text-sm font-bold text-[#F8FAFC]">
+                        {formatCompactNumber(gameState.player.followers)}
+                      </p>
+                      <p className="text-[10px] text-[#94A3B8]">Followers</p>
+                    </div>
+                    <div>
+                      <p className="text-sm font-bold text-indigo-300">
+                        {gameState.player.reputation}
+                      </p>
+                      <p className="text-[10px] text-[#94A3B8]">Rep</p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#1D2130]">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-emerald-400 transition-all"
+                    style={{ width: `${Math.max(4, Math.min(100, gameState.player.reputation))}%` }}
+                  />
+                </div>
+
+                {gameState.gameMode === 'goal' && currentAct && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('story')}
+                    className="flex w-full items-center justify-between gap-2 rounded-xl border border-[#232634] bg-[#0D0F15] px-3 py-2 text-left transition-colors hover:border-indigo-400/50"
+                  >
+                    <span className="min-w-0 truncate text-xs font-semibold text-[#E2E8F0]">
+                      <span className="text-indigo-400">
+                        Act {currentAct.actNumber}/{gameState.acts.length}:
+                      </span>{' '}
+                      {currentAct.title}
+                    </span>
+                    <span className="shrink-0 text-[11px] font-bold text-indigo-300 tabular-nums">
+                      {currentAct.quests.filter((q) => q.completed).length}/{currentAct.quests.length} · Open Arc
+                    </span>
+                  </button>
+                )}
+              </div>
+
               <StoriesBar
                 player={gameState.player}
                 stories={gameState.stories}
@@ -2059,18 +2124,18 @@ export default function StatusPulseApp() {
               />
 
               {/* Live Autonomous Feed Trigger Bar */}
-              <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#232634] bg-[#12141C] px-4 py-3">
-                <div className="min-w-0">
+              <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#232634] bg-[#12141C] px-3.5 py-3 sm:px-4">
+                <div className="min-w-0 flex-1">
                   <p className="text-xs font-bold text-[#F8FAFC]">Live Internet Pulse</p>
-                  <p className="truncate text-[11px] text-[#94A3B8]">
-                    Trigger autonomous NPC posts, replies to News Wires, and internet banter now.
+                  <p className="line-clamp-1 text-[11px] text-[#94A3B8]">
+                    Trigger autonomous NPC posts, replies to News Wires, and banter now.
                   </p>
                 </div>
                 <button
                   type="button"
                   disabled={isPulsingLive}
                   onClick={handleSimulateLivePulse}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-indigo-400/50 bg-indigo-500/15 px-3.5 py-1.5 text-xs font-bold text-indigo-200 transition-colors hover:bg-indigo-500/25 disabled:opacity-50 whitespace-nowrap shrink-0"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-indigo-400/50 bg-indigo-500/15 px-3 sm:px-3.5 py-1.5 text-xs font-bold text-indigo-200 transition-colors hover:bg-indigo-500/25 disabled:opacity-50 whitespace-nowrap shrink-0"
                 >
                   <Zap className="h-3.5 w-3.5 text-indigo-400" />
                   <span>{isPulsingLive ? 'Simulating...' : 'Live Pulse'}</span>

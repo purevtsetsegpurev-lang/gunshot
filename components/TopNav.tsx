@@ -72,12 +72,12 @@ export default function TopNav({
   return (
     <>
       <header className="sticky top-0 z-30 border-b border-[#232634] bg-[#09090B]/95 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 sm:gap-3 px-3 sm:px-6">
           {/* Zone 1: Brand Wordmark */}
           <button
             type="button"
             onClick={() => onSelectTab('feed')}
-            className="text-left text-base sm:text-lg font-bold tracking-tight text-[#F8FAFC] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400"
+            className="text-left text-sm sm:text-lg font-bold tracking-tight text-[#F8FAFC] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400"
           >
             STATUS: PULSE
           </button>
@@ -115,7 +115,7 @@ export default function TopNav({
           </nav>
 
           {/* Zone 3: Settings, Google Cloud Sync Badge, Player Profile, Next Day */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={onOpenSettings}
@@ -127,10 +127,10 @@ export default function TopNav({
             </button>
 
             {googleUser ? (
-              <div className="flex items-center gap-1 rounded-xl border border-[#232634] bg-[#12141C] p-1 whitespace-nowrap shrink-0">
+              <div className="flex items-center gap-0.5 sm:gap-1 rounded-xl border border-[#232634] bg-[#12141C] p-0.5 sm:p-1 whitespace-nowrap shrink-0">
                 <div
                   title={`${googleUser.name} (${googleUser.email})`}
-                  className="flex items-center gap-1.5 px-1.5"
+                  className="flex items-center gap-1.5 px-1 sm:px-1.5"
                 >
                   <AvatarImage
                     src={googleUser.picture || ''}
@@ -141,10 +141,11 @@ export default function TopNav({
                     <button
                       type="button"
                       onClick={onReconnectDrive}
-                      className="inline-flex items-center gap-1 rounded-lg bg-amber-500/15 px-2 py-0.5 text-[11px] font-bold text-amber-300 hover:bg-amber-500/25"
+                      className="inline-flex items-center gap-1 rounded-lg bg-amber-500/15 px-1.5 sm:px-2 py-0.5 text-[11px] font-bold text-amber-300 hover:bg-amber-500/25"
                     >
                       <AlertTriangle className="h-3 w-3" />
-                      <span>Reconnect Google Drive</span>
+                      <span className="hidden sm:inline">Reconnect Google Drive</span>
+                      <span className="sm:hidden">Reconnect</span>
                     </button>
                   ) : (
                     <span className="hidden md:inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-300">
@@ -175,7 +176,7 @@ export default function TopNav({
                     disabled={driveSyncStatus === 'syncing'}
                     aria-label="Sync Now"
                     title="Sync Now"
-                    className="inline-flex h-7 items-center gap-1 rounded-lg bg-[#1A1E2D] px-2 text-[11px] font-semibold text-[#CBD5E1] transition-colors hover:bg-[#242A3E] hover:text-white disabled:opacity-50"
+                    className="inline-flex h-7 items-center gap-1 rounded-lg bg-[#1A1E2D] px-1.5 sm:px-2 text-[11px] font-semibold text-[#CBD5E1] transition-colors hover:bg-[#242A3E] hover:text-white disabled:opacity-50"
                   >
                     <RefreshCw
                       className={`h-3 w-3 ${driveSyncStatus === 'syncing' ? 'animate-spin' : ''}`}
@@ -190,7 +191,7 @@ export default function TopNav({
                     onClick={onSignOutGoogle}
                     aria-label="Sign Out"
                     title="Sign Out of Google Drive"
-                    className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold text-[#94A3B8] transition-colors hover:bg-[#1E2235] hover:text-rose-300"
+                    className="inline-flex h-7 items-center gap-1 rounded-lg px-1.5 sm:px-2 text-[11px] font-semibold text-[#94A3B8] transition-colors hover:bg-[#1E2235] hover:text-rose-300"
                   >
                     <LogOut className="h-3 w-3" />
                     <span className="hidden xl:inline">Sign Out</span>
@@ -205,7 +206,7 @@ export default function TopNav({
                   onClick={onReconnectDrive}
                   aria-label="Sign in with Google Cloud Sync"
                   title="Sign in with Google (Cloud Sync)"
-                  className="hidden sm:inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#232634] bg-[#12141C] px-2.5 text-[11px] font-semibold text-[#CBD5E1] transition-colors hover:border-indigo-400/60 hover:text-white whitespace-nowrap shrink-0"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#232634] bg-[#12141C] px-2 sm:px-2.5 text-[11px] font-semibold text-[#CBD5E1] transition-colors hover:border-indigo-400/60 hover:text-white whitespace-nowrap shrink-0"
                 >
                   <Cloud className="h-3.5 w-3.5 text-indigo-400" />
                   <span className="hidden md:inline">Cloud Sync</span>
@@ -218,7 +219,7 @@ export default function TopNav({
               onClick={onOpenPlayerProfile}
               aria-label={`Open ${player.name} account profile`}
               title="Your Account Page"
-              className="flex min-h-[40px] items-center gap-2 rounded-xl px-2 py-1 text-left transition-colors hover:bg-[#181B26] whitespace-nowrap shrink-0"
+              className="flex min-h-[38px] items-center gap-2 rounded-xl px-1 sm:px-2 py-1 text-left transition-colors hover:bg-[#181B26] whitespace-nowrap shrink-0"
             >
               <AvatarImage
                 src={player.avatar}
@@ -234,9 +235,14 @@ export default function TopNav({
               type="button"
               onClick={onNextDay}
               disabled={isAdvancingDay}
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-white px-3 sm:px-4 py-2 text-xs font-bold text-zinc-950 transition-colors hover:bg-zinc-200 disabled:opacity-50 whitespace-nowrap shrink-0 tabular-nums"
+              className="inline-flex min-h-[38px] sm:min-h-[40px] items-center gap-1.5 rounded-xl bg-white px-2.5 sm:px-4 py-2 text-xs font-bold text-zinc-950 transition-colors hover:bg-zinc-200 disabled:opacity-50 whitespace-nowrap shrink-0 tabular-nums"
             >
-              <span>{isAdvancingDay ? 'Advancing...' : `Next Day (${dayNumber + 1})`}</span>
+              <span className="sm:hidden">
+                {isAdvancingDay ? '...' : `Next (${dayNumber + 1})`}
+              </span>
+              <span className="hidden sm:inline">
+                {isAdvancingDay ? 'Advancing...' : `Next Day (${dayNumber + 1})`}
+              </span>
             </button>
           </div>
         </div>
@@ -245,12 +251,12 @@ export default function TopNav({
       {/* Mobile & Tablet Thumb-Zone Bottom Tab Bar */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed bottom-0 left-0 right-0 z-40 grid h-14 grid-cols-6 items-center border-t border-[#232634] bg-[#09090B]/95 backdrop-blur-md lg:hidden"
+        className="fixed bottom-0 left-0 right-0 z-40 grid min-h-[3.5rem] grid-cols-6 items-center border-t border-[#232634] bg-[#09090B]/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
         <button
           type="button"
           onClick={() => onSelectTab('feed')}
-          className={`flex h-full flex-col items-center justify-center gap-0.5 text-[10px] font-semibold ${
+          className={`flex min-h-[54px] flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-semibold ${
             activeTab === 'feed' ? 'text-[#F8FAFC]' : 'text-[#94A3B8]'
           }`}
         >
