@@ -170,20 +170,20 @@ export default function FeedComposer({
   return (
     <section
       aria-label="Feed composer"
-      className="rounded-2xl border border-[#2E2621] bg-[#161210] p-3.5 sm:p-5"
+      className="border-b border-white/[0.08] bg-[#0B0908] px-3.5 py-3.5 sm:px-5 sm:py-4"
     >
-      {/* POST vs ACTIVITY Tabs */}
-      <div className="mb-3.5 sm:mb-4 flex flex-wrap items-center justify-between gap-2 sm:gap-4 border-b border-[#2E2621] pb-3">
-        <div role="tablist" aria-label="Composer mode" className="inline-flex rounded-xl bg-[#201A16] p-1">
+      {/* X-style Segmented Mode Tabs */}
+      <div className="mb-3.5 flex items-center justify-between gap-3 border-b border-white/[0.07] pb-2.5">
+        <div role="tablist" aria-label="Composer mode" className="inline-flex items-center gap-1 rounded-full bg-white/[0.04] p-1 border border-white/[0.06]">
           <button
             type="button"
             role="tab"
             aria-selected={tab === 'post'}
             onClick={() => setTab('post')}
-            className={`min-h-[36px] rounded-lg px-3.5 sm:px-4 py-1.5 text-xs font-bold tracking-wide transition-colors whitespace-nowrap ${
+            className={`min-h-[32px] rounded-full px-4 py-1 text-xs font-bold tracking-wide transition-all whitespace-nowrap ${
               tab === 'post'
-                ? 'bg-white text-zinc-950 shadow-sm'
-                : 'text-[#A89B8E] hover:text-white'
+                ? 'bg-[#FAF7F2] text-[#080706] shadow-sm'
+                : 'text-[#8C7F73] hover:text-[#FAF7F2]'
             }`}
           >
             POST
@@ -193,16 +193,16 @@ export default function FeedComposer({
             role="tab"
             aria-selected={tab === 'activity'}
             onClick={() => setTab('activity')}
-            className={`min-h-[36px] rounded-lg px-3.5 sm:px-4 py-1.5 text-xs font-bold tracking-wide transition-colors whitespace-nowrap ${
+            className={`min-h-[32px] rounded-full px-4 py-1 text-xs font-bold tracking-wide transition-all whitespace-nowrap ${
               tab === 'activity'
-                ? 'bg-white text-zinc-950 shadow-sm'
-                : 'text-[#A89B8E] hover:text-white'
+                ? 'bg-[#FAF7F2] text-[#080706] shadow-sm'
+                : 'text-[#8C7F73] hover:text-[#FAF7F2]'
             }`}
           >
             ACTIVITY
           </button>
         </div>
-        <span className="text-[11px] sm:text-xs text-[#A89B8E] whitespace-nowrap">
+        <span className="text-[11px] font-medium text-[#7A6E63] whitespace-nowrap">
           Unlimited actions
         </span>
       </div>
@@ -214,27 +214,33 @@ export default function FeedComposer({
               type="button"
               onClick={() => onOpenAccount(player.id)}
               aria-label="Open your profile"
-              className="shrink-0"
+              className="shrink-0 pt-0.5"
             >
-              <AvatarImage src={player.avatar} name={player.name} sizeClass="h-10 w-10" />
+              <AvatarImage
+                src={player.avatar}
+                name={player.name}
+                sizeClass="h-10 w-10 ring-1 ring-white/[0.12]"
+              />
             </button>
-            <textarea
-              rows={3}
-              value={postText}
-              onChange={(e) => setPostText(e.target.value)}
-              placeholder={`What's your status, ${player.name.split(' ')[0]}?`}
-              aria-label="Compose status post"
-              className="w-full resize-none rounded-xl border border-[#3D322B] bg-[#100D0B] p-3 text-sm text-[#FAF6F0] placeholder:text-[#786B5E] focus:border-amber-400 focus:outline-none"
-            />
+            <div className="min-w-0 flex-1">
+              <textarea
+                rows={2}
+                value={postText}
+                onChange={(e) => setPostText(e.target.value)}
+                placeholder={`What's happening, ${player.name.split(' ')[0]}?`}
+                aria-label="Compose status post"
+                className="w-full resize-none rounded-xl border border-white/[0.08] bg-[#110E0C] px-3.5 py-2.5 text-[15px] leading-relaxed text-[#FAF7F2] placeholder:text-[#6E6258] focus:border-amber-400/60 focus:bg-[#14110E] focus:outline-none"
+              />
+            </div>
           </div>
 
           {showImageInputs && (
-            <div className="rounded-xl border border-[#2E2621] bg-[#100D0B] p-3 space-y-3">
+            <div className="rounded-2xl border border-white/[0.08] bg-[#110E0C] p-3.5 space-y-3">
               {/* Pinterest & Internet Photo Search */}
               <div className="space-y-2">
                 <div className="flex gap-1.5">
                   <div className="relative flex-1">
-                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#786B5E]" />
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#7A6E63]" />
                     <input
                       type="text"
                       value={photoQuery}
@@ -247,14 +253,14 @@ export default function FeedComposer({
                       }}
                       placeholder="Search Pinterest & web photos (e.g. hogwarts library, quidditch)..."
                       aria-label="Search Pinterest and internet photos"
-                      className="w-full rounded-lg border border-[#3D322B] bg-[#161210] py-1.5 pl-8 pr-3 text-xs text-[#FAF6F0] placeholder:text-[#786B5E] focus:border-amber-400 focus:outline-none"
+                      className="w-full rounded-full border border-white/[0.1] bg-[#080706] py-1.5 pl-8 pr-3 text-xs text-[#FAF7F2] placeholder:text-[#6E6258] focus:border-amber-400 focus:outline-none"
                     />
                   </div>
                   <button
                     type="button"
                     disabled={searchingPhotos}
                     onClick={handleSearchPinterestPhotos}
-                    className="min-h-[36px] rounded-lg bg-white px-3.5 py-1.5 text-xs font-bold text-zinc-950 hover:bg-zinc-200 disabled:opacity-50 whitespace-nowrap"
+                    className="min-h-[34px] rounded-full bg-[#FAF7F2] px-3.5 py-1.5 text-xs font-bold text-[#080706] hover:bg-amber-300 disabled:opacity-50 whitespace-nowrap"
                   >
                     {searchingPhotos ? 'Searching...' : 'Search'}
                   </button>
@@ -270,10 +276,10 @@ export default function FeedComposer({
                           setPostImage(item.url);
                           setPostError('');
                         }}
-                        className={`group relative overflow-hidden rounded-lg border transition-all ${
+                        className={`group relative overflow-hidden rounded-xl border transition-all ${
                           postImage === item.url
                             ? 'border-amber-400 ring-2 ring-amber-400'
-                            : 'border-[#2E2621] hover:border-[#524339]'
+                            : 'border-white/[0.08] hover:border-white/[0.22]'
                         }`}
                       >
                         <img
@@ -294,9 +300,9 @@ export default function FeedComposer({
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 border-t border-[#201A16] pt-2.5">
-                <label className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#3D322B] bg-[#201A16] px-3 py-1.5 text-xs font-semibold text-[#FAF6F0] hover:border-[#524339]">
-                  <ImagePlus className="h-4 w-4" />
+              <div className="flex flex-wrap items-center gap-2 border-t border-white/[0.07] pt-2.5">
+                <label className="inline-flex min-h-[34px] cursor-pointer items-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-[#FAF7F2] hover:border-amber-400/50 hover:bg-white/[0.08]">
+                  <ImagePlus className="h-3.5 w-3.5 text-amber-400" />
                   <span>Upload Image</span>
                   <input
                     type="file"
@@ -310,7 +316,7 @@ export default function FeedComposer({
                   value={customImageUrl}
                   onChange={(e) => setCustomImageUrl(e.target.value)}
                   placeholder="Or paste image URL..."
-                  className="min-w-[160px] flex-1 rounded-lg border border-[#3D322B] bg-[#161210] px-3 py-1.5 text-xs text-[#FAF6F0] placeholder:text-[#786B5E] focus:border-amber-400 focus:outline-none"
+                  className="min-w-[160px] flex-1 rounded-full border border-white/[0.1] bg-[#080706] px-3 py-1.5 text-xs text-[#FAF7F2] placeholder:text-[#6E6258] focus:border-amber-400 focus:outline-none"
                 />
                 <button
                   type="button"
@@ -322,19 +328,19 @@ export default function FeedComposer({
                       setPostError('Enter a valid http(s) image URL.');
                     }
                   }}
-                  className="min-h-[38px] rounded-lg border border-[#3D322B] bg-[#201A16] px-3 py-1.5 text-xs font-semibold text-[#FAF6F0] hover:border-[#524339]"
+                  className="min-h-[34px] rounded-full border border-white/[0.12] bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-[#FAF7F2] hover:border-white/[0.25]"
                 >
                   Apply
                 </button>
               </div>
               {presets.length > 0 && (
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-1.5">
                   {presets.map((p) => (
                     <button
                       key={p.label}
                       type="button"
                       onClick={() => setPostImage(p.image)}
-                      className="rounded-lg border border-[#3D322B] bg-[#201A16] px-2.5 py-1 text-xs font-medium text-[#D6C9BA] hover:border-amber-400"
+                      className="rounded-full border border-white/[0.1] bg-white/[0.03] px-2.5 py-1 text-[11px] font-medium text-[#D6C9BA] hover:border-amber-400/60 hover:text-white"
                     >
                       {p.label}
                     </button>
@@ -345,18 +351,18 @@ export default function FeedComposer({
           )}
 
           {postImage && (
-            <div className="relative overflow-hidden rounded-xl border border-[#2E2621]">
+            <div className="relative overflow-hidden rounded-2xl border border-white/[0.1] bg-[#080706]">
               <img
                 src={postImage}
                 alt="Post attachment preview"
                 referrerPolicy="no-referrer"
-                className="max-h-60 w-full object-cover"
+                className="max-h-64 w-full object-cover"
               />
               <button
                 type="button"
                 onClick={() => setPostImage('')}
                 aria-label="Remove attached photo"
-                className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full bg-black/75 text-white hover:bg-black"
+                className="absolute right-2.5 top-2.5 flex h-8 w-8 items-center justify-center rounded-full bg-black/80 text-white backdrop-blur-sm hover:bg-black"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -365,11 +371,11 @@ export default function FeedComposer({
 
           {postError && <p className="text-xs font-medium text-rose-400">{postError}</p>}
 
-          <div className="flex items-center justify-between pt-1">
+          <div className="flex items-center justify-between pl-0 sm:pl-13 pt-0.5">
             <button
               type="button"
               onClick={() => setShowImageInputs((v) => !v)}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-[#A89B8E] hover:bg-[#201A16] hover:text-white"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-amber-400 transition-colors hover:bg-amber-400/10"
             >
               <ImagePlus className="h-4 w-4" />
               <span>{showImageInputs ? 'Hide Photo Options' : 'Attach Photo'}</span>
@@ -378,7 +384,7 @@ export default function FeedComposer({
             <button
               type="submit"
               disabled={isPosting}
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-white px-5 py-2 text-xs font-bold text-zinc-950 transition-colors hover:bg-zinc-200 disabled:opacity-50"
+              className="inline-flex min-h-[36px] items-center gap-2 rounded-full bg-[#FAF7F2] px-5 py-1.5 text-xs font-bold text-[#080706] transition-all hover:bg-amber-300 disabled:opacity-50 shadow-sm"
             >
               <Send className="h-3.5 w-3.5" />
               <span>{isPosting ? 'Posting...' : 'Publish Post'}</span>
@@ -391,10 +397,10 @@ export default function FeedComposer({
             <>
               <div>
                 <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-[#D6C9BA]">
-                  <Users className="h-3.5 w-3.5" />
+                  <Users className="h-3.5 w-3.5 text-amber-400" />
                   <span>Select Attending Characters ({selectedIds.length})</span>
                 </p>
-                <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-[#2E2621] bg-[#100D0B] p-2.5">
+                <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto rounded-2xl border border-white/[0.08] bg-[#110E0C] p-2.5">
                   {selectableNpcs.map((npc) => {
                     const active = selectedIds.includes(npc.id);
                     return (
@@ -402,10 +408,10 @@ export default function FeedComposer({
                         key={npc.id}
                         type="button"
                         onClick={() => toggleAttendee(npc.id)}
-                        className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
                           active
                             ? 'border-amber-400 bg-amber-500/20 text-white'
-                            : 'border-[#2E2621] bg-[#201A16] text-[#D6C9BA] hover:border-[#524339]'
+                            : 'border-white/[0.08] bg-white/[0.03] text-[#D6C9BA] hover:border-white/[0.2]'
                         }`}
                       >
                         <AvatarImage src={npc.avatar} name={npc.name} sizeClass="h-4 w-4" />
@@ -430,11 +436,11 @@ export default function FeedComposer({
                     value={timeSetting}
                     onChange={(e) => setTimeSetting(e.target.value)}
                     placeholder="e.g. Rainy Night · Astronomy Tower"
-                    className="w-full rounded-xl border border-[#3D322B] bg-[#100D0B] px-3.5 py-2.5 text-sm text-[#FAF6F0] focus:border-amber-400 focus:outline-none"
+                    className="w-full rounded-xl border border-white/[0.1] bg-[#110E0C] px-3.5 py-2 text-sm text-[#FAF7F2] focus:border-amber-400 focus:outline-none"
                   />
                 </div>
                 <div className="flex items-end">
-                  <p className="text-xs leading-relaxed text-[#A89B8E]">
+                  <p className="text-xs leading-relaxed text-[#8C7F73]">
                     Finalized activities update Reputation and Relationships, save to Activities History, and leak exclusively through Anonymous News Accounts.
                   </p>
                 </div>
@@ -453,7 +459,7 @@ export default function FeedComposer({
                   value={activityPrompt}
                   onChange={(e) => setActivityPrompt(e.target.value)}
                   placeholder="Describe the confrontation, secret meetup, duel, or late-night conversation..."
-                  className="w-full resize-none rounded-xl border border-[#3D322B] bg-[#100D0B] p-3 text-sm text-[#FAF6F0] placeholder:text-[#786B5E] focus:border-amber-400 focus:outline-none"
+                  className="w-full resize-none rounded-xl border border-white/[0.1] bg-[#110E0C] p-3 text-sm text-[#FAF7F2] placeholder:text-[#6E6258] focus:border-amber-400 focus:outline-none"
                 />
               </div>
 
@@ -466,7 +472,7 @@ export default function FeedComposer({
                   type="button"
                   disabled={isGeneratingActivity}
                   onClick={() => handleGenerateScene(false)}
-                  className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-white px-5 py-2 text-xs font-bold text-zinc-950 hover:bg-zinc-200 disabled:opacity-50"
+                  className="inline-flex min-h-[38px] items-center gap-2 rounded-full bg-[#FAF7F2] px-5 py-2 text-xs font-bold text-[#080706] hover:bg-amber-300 disabled:opacity-50"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
                   <span>{isGeneratingActivity ? 'Directing Scene...' : 'Generate Activity Scene'}</span>
@@ -474,30 +480,28 @@ export default function FeedComposer({
               </div>
             </>
           ) : (
-            /* Generated Scene Review with Separated Narration & Spoken Speech Cards */
-            <div className="space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#2E2621] pb-3">
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-3">
                 <div>
-                  <h3 className="text-sm font-bold text-[#FAF6F0]">Activity Scene Draft</h3>
-                  <p className="text-xs text-[#A89B8E]">{draft.timeSetting}</p>
+                  <h3 className="text-sm font-bold text-[#FAF7F2]">Activity Scene Draft</h3>
+                  <p className="text-xs text-[#8C7F73]">{draft.timeSetting}</p>
                 </div>
                 <div className="text-xs font-semibold text-[#D6C9BA] tabular-nums">
                   Reputation {draft.repDelta >= 0 ? `+${draft.repDelta}` : draft.repDelta}
                 </div>
               </div>
 
-              {/* Cleanly separated Narration vs Dialogue Speech Cards with generous blank spacing */}
-              <div className="max-h-[440px] space-y-4 overflow-y-auto pr-1">
+              <div className="max-h-[440px] space-y-3.5 overflow-y-auto pr-1">
                 {draft.segments.map((seg, idx) =>
                   seg.type === 'dialogue' ? (
                     <div
                       key={`seg-${idx}`}
-                      className="rounded-xl border border-[#3D322B] bg-[#201A16] px-4 py-3.5"
+                      className="rounded-2xl border border-white/[0.08] bg-[#14110E] px-4 py-3"
                     >
-                      <p className="mb-1.5 text-xs font-bold tracking-wide text-amber-300">
+                      <p className="mb-1 text-xs font-bold tracking-wide text-amber-300">
                         {seg.speakerName || 'Speaker'}
                       </p>
-                      <p className="text-sm leading-relaxed text-[#FAF6F0]">
+                      <p className="text-sm leading-relaxed text-[#FAF7F2]">
                         &ldquo;{seg.text}&rdquo;
                       </p>
                     </div>
@@ -512,19 +516,17 @@ export default function FeedComposer({
                 )}
               </div>
 
-              {/* Anonymous Leak Preview */}
-              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5">
+              <div className="rounded-2xl border border-amber-500/25 bg-amber-500/[0.07] p-3.5">
                 <p className="text-xs font-bold text-amber-300">
                   Upcoming Anonymous Leak Preview
                 </p>
-                <p className="mt-1 text-xs font-semibold text-[#FAF6F0]">{draft.leakHeadline}</p>
+                <p className="mt-1 text-xs font-semibold text-[#FAF7F2]">{draft.leakHeadline}</p>
                 <p className="mt-1 text-xs leading-relaxed text-[#D6C9BA]">
                   {draft.leakPostBody}
                 </p>
               </div>
 
-              {/* Revise / Alter Prompt */}
-              <div className="space-y-2 border-t border-[#2E2621] pt-3">
+              <div className="space-y-2 border-t border-white/[0.08] pt-3">
                 <label
                   htmlFor="activity-revision"
                   className="block text-xs font-semibold text-[#D6C9BA]"
@@ -538,13 +540,13 @@ export default function FeedComposer({
                     value={revisionPrompt}
                     onChange={(e) => setRevisionPrompt(e.target.value)}
                     placeholder="e.g. Make Draco apologize quietly, or add more tension..."
-                    className="flex-1 rounded-xl border border-[#3D322B] bg-[#100D0B] px-3.5 py-2 text-sm text-[#FAF6F0] placeholder:text-[#786B5E] focus:border-amber-400 focus:outline-none"
+                    className="flex-1 rounded-full border border-white/[0.1] bg-[#110E0C] px-3.5 py-2 text-sm text-[#FAF7F2] placeholder:text-[#6E6258] focus:border-amber-400 focus:outline-none"
                   />
                   <button
                     type="button"
                     disabled={isGeneratingActivity}
                     onClick={() => handleGenerateScene(true)}
-                    className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[#3D322B] bg-[#201A16] px-4 py-2 text-xs font-semibold text-[#FAF6F0] hover:border-[#524339] disabled:opacity-50"
+                    className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.04] px-4 py-2 text-xs font-semibold text-[#FAF7F2] hover:bg-white/[0.08] disabled:opacity-50"
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
                     <span>{isGeneratingActivity ? 'Revising...' : 'Revise Scene'}</span>
@@ -560,14 +562,14 @@ export default function FeedComposer({
                 <button
                   type="button"
                   onClick={() => setDraft(null)}
-                  className="min-h-[40px] rounded-xl border border-[#3D322B] px-4 py-2 text-xs font-semibold text-[#D6C9BA] hover:bg-[#201A16]"
+                  className="min-h-[38px] rounded-full border border-white/[0.12] px-4 py-1.5 text-xs font-semibold text-[#D6C9BA] hover:bg-white/[0.05]"
                 >
                   Discard Draft
                 </button>
                 <button
                   type="button"
                   onClick={handleFinalize}
-                  className="min-h-[40px] rounded-xl bg-white px-5 py-2 text-xs font-bold text-zinc-950 hover:bg-zinc-200"
+                  className="min-h-[38px] rounded-full bg-[#FAF7F2] px-5 py-1.5 text-xs font-bold text-[#080706] hover:bg-amber-300"
                 >
                   Finalize Activity & Trigger Leak
                 </button>
