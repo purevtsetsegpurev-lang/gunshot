@@ -188,6 +188,8 @@ export interface NotificationToast {
   title: string;
   detail: string;
   tone: 'neutral' | 'positive' | 'warning';
+  actionLabel?: string;
+  onAction?: () => void;
 }
 
 export interface GameState {

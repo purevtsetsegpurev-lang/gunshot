@@ -31,9 +31,10 @@ export default function ShareStoryModal({
     if (!file) return;
     try {
       const compressed = await compressImageFile(file, {
-        maxWidth: 1000,
-        maxHeight: 1000,
-        quality: 0.82,
+        maxWidth: 800,
+        maxHeight: 800,
+        quality: 0.8,
+        mimeType: 'image/jpeg',
       });
       if (compressed) {
         setSelectedImage(compressed);

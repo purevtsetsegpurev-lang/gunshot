@@ -99,9 +99,10 @@ export default function CharacterCreatorModal({
     if (!file) return;
     try {
       const compressed = await compressImageFile(file, {
-        maxWidth: 500,
-        maxHeight: 500,
-        quality: 0.82,
+        maxWidth: 256,
+        maxHeight: 256,
+        quality: 0.8,
+        mimeType: 'image/jpeg',
       });
       if (compressed) {
         setAvatar(compressed);
@@ -121,9 +122,10 @@ export default function CharacterCreatorModal({
     if (!file) return;
     try {
       const compressed = await compressImageFile(file, {
-        maxWidth: 1000,
-        maxHeight: 1000,
-        quality: 0.82,
+        maxWidth: 800,
+        maxHeight: 800,
+        quality: 0.8,
+        mimeType: 'image/jpeg',
       });
       if (compressed) {
         const next = [...galleryPhotos];

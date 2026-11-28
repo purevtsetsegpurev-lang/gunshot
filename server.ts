@@ -28,6 +28,12 @@ async function bootstrap() {
     res.json({ ok: true, service: 'status-pulse' });
   });
 
+  app.get('/api/config', (_req: Request, res: Response) => {
+    res.json({
+      googleClientId: process.env.GOOGLE_CLIENT_ID || '',
+    });
+  });
+
   app.post('/api/ai/post-reactions', async (req: Request, res: Response) => {
     try {
       setRuntimeApiKey(req.headers['x-gemini-api-key'] as string);

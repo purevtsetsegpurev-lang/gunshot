@@ -1,8 +1,20 @@
 'use client';
 
 import React, { useState } from 'react';
-import { ArrowRight, Camera, Play, Plus, Sparkles } from 'lucide-react';
+import {
+  ArrowRight,
+  Camera,
+  CheckCircle2,
+  Cloud,
+  HardDrive,
+  LogOut,
+  Play,
+  Plus,
+  RefreshCw,
+  Sparkles,
+} from 'lucide-react';
 import type { GameMode, GameState, UniverseConfig } from '@/lib/types';
+import type { DriveSyncStatus, GoogleUserProfile } from '@/lib/google-drive-sync';
 import { BUILTIN_PORTRAITS } from '@/lib/avatars';
 import { formatCompactNumber } from '@/lib/game-rules';
 import AvatarImage from './AvatarImage';
@@ -21,6 +33,13 @@ interface StartScreenProps {
     playerAvatar: string;
   }) => void;
   onOpenCreateUniverse: () => void;
+  googleClientId?: string;
+  googleUser?: GoogleUserProfile | null;
+  driveSyncStatus?: DriveSyncStatus;
+  isGoogleAuthLoading?: boolean;
+  googleAuthNotice?: string | null;
+  onSignInGoogle?: () => void;
+  onSignOutGoogle?: () => void;
 }
 
 export default function StartScreen({
@@ -29,6 +48,13 @@ export default function StartScreen({
   onContinueSaved,
   onStartNewGame,
   onOpenCreateUniverse,
+  googleClientId = '',
+  googleUser = null,
+  driveSyncStatus = 'idle',
+  isGoogleAuthLoading = false,
+  googleAuthNotice = null,
+  onSignInGoogle,
+  onSignOutGoogle,
 }: StartScreenProps) {
   const [selectedUniverseId, setSelectedUniverseId] = useState(
     universes[0]?.id ?? 'harry-potter',
@@ -54,9 +80,10 @@ export default function StartScreen({
     if (!file) return;
     try {
       const compressed = await compressImageFile(file, {
-        maxWidth: 500,
-        maxHeight: 500,
-        quality: 0.82,
+        maxWidth: 256,
+        maxHeight: 256,
+        quality: 0.8,
+        mimeType: 'image/jpeg',
       });
       if (compressed) {
         setPlayerAvatar(compressed);
@@ -98,7 +125,22 @@ export default function StartScreen({
               Protagonist
             </a>
           </nav>
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
+            {googleUser && (
+              <div className="hidden sm:flex items-center gap-2 rounded-xl border border-[#232634] bg-[#12141C] px-3 py-1.5 text-xs">
+                <AvatarImage
+                  src={googleUser.picture || ''}
+                  name={googleUser.name}
+                  sizeClass="h-5 w-5"
+                />
+                <span className="max-w-[120px] truncate font-semibold text-[#F8FAFC]">
+                  {googleUser.name}
+                </span>
+                <span className="text-[11px] font-medium text-emerald-400">
+                  {driveSyncStatus === 'syncing' ? 'Syncing...' : 'Drive Synced'}
+                </span>
+              </div>
+            )}
             {savedRun ? (
               <button
                 type="button"
@@ -141,31 +183,120 @@ export default function StartScreen({
               </p>
             </div>
 
-            <div className="mt-8 flex flex-wrap items-center gap-3">
-              {savedRun && (
-                <button
-                  type="button"
-                  onClick={onContinueSaved}
-                  className="inline-flex min-h-[46px] items-center gap-2.5 rounded-xl bg-white px-5 py-3 text-sm font-bold text-zinc-950 hover:bg-zinc-200"
+            <div className="mt-8 space-y-4">
+              <div className="flex flex-wrap items-center gap-3">
+                {savedRun && (
+                  <button
+                    type="button"
+                    onClick={onContinueSaved}
+                    className="inline-flex min-h-[46px] items-center gap-2.5 rounded-xl bg-white px-5 py-3 text-sm font-bold text-zinc-950 hover:bg-zinc-200"
+                  >
+                    <Play className="h-4 w-4" />
+                    <span>
+                      Continue Saved Run (Day {savedRun.dayNumber} ·{' '}
+                      {formatCompactNumber(savedRun.player.followers)} followers)
+                    </span>
+                  </button>
+                )}
+                <a
+                  href="#setup"
+                  className={`inline-flex min-h-[46px] items-center gap-2 rounded-xl px-5 py-3 text-sm font-bold transition-colors ${
+                    savedRun
+                      ? 'border border-[#2A2E3F] bg-[#181B26] text-[#F8FAFC] hover:border-[#3D435C]'
+                      : 'bg-white text-zinc-950 hover:bg-zinc-200'
+                  }`}
                 >
-                  <Play className="h-4 w-4" />
-                  <span>
-                    Continue Saved Run (Day {savedRun.dayNumber} ·{' '}
-                    {formatCompactNumber(savedRun.player.followers)} followers)
-                  </span>
-                </button>
+                  <span>Start New Game</span>
+                  <ArrowRight className="h-4 w-4" />
+                </a>
+              </div>
+
+              {/* Google Cloud Sync & Play Offline / Local Save Bar */}
+              <div className="flex flex-wrap items-center gap-2.5 border-t border-[#232634] pt-4">
+                {googleUser ? (
+                  <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-emerald-500/30 bg-[#0D1614] px-3.5 py-2 text-xs">
+                    <AvatarImage
+                      src={googleUser.picture || ''}
+                      name={googleUser.name}
+                      sizeClass="h-6 w-6"
+                    />
+                    <div className="min-w-0">
+                      <p className="font-semibold text-[#F8FAFC] truncate max-w-[180px]">
+                        {googleUser.name}
+                      </p>
+                      <p className="text-[11px] text-[#94A3B8] truncate max-w-[180px]">
+                        {googleUser.email}
+                      </p>
+                    </div>
+                    <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2 py-1 text-[11px] font-semibold text-emerald-300">
+                      {driveSyncStatus === 'syncing' ? (
+                        <RefreshCw className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <CheckCircle2 className="h-3 w-3" />
+                      )}
+                      {driveSyncStatus === 'syncing'
+                        ? 'Syncing...'
+                        : driveSyncStatus === 'expired'
+                          ? 'Session Expired'
+                          : 'Drive Synced'}
+                    </span>
+                    {onSignOutGoogle && (
+                      <button
+                        type="button"
+                        onClick={onSignOutGoogle}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#2A2E3F] bg-[#181B26] px-2.5 py-1 text-[11px] font-semibold text-[#CBD5E1] hover:text-white"
+                      >
+                        <LogOut className="h-3 w-3" />
+                        <span>Sign Out</span>
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onSignInGoogle}
+                    disabled={isGoogleAuthLoading}
+                    className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-[#2E354D] bg-[#161B2B] px-4 py-2 text-xs font-bold text-[#F8FAFC] transition-colors hover:border-indigo-400/70 hover:bg-[#1B2236] disabled:opacity-60"
+                  >
+                    {isGoogleAuthLoading ? (
+                      <RefreshCw className="h-3.5 w-3.5 animate-spin text-indigo-400" />
+                    ) : (
+                      <Cloud className="h-3.5 w-3.5 text-indigo-400" />
+                    )}
+                    <span>
+                      {isGoogleAuthLoading
+                        ? 'Connecting Google Drive...'
+                        : 'Sign in with Google (Cloud Sync)'}
+                    </span>
+                  </button>
+                )}
+
+                {savedRun ? (
+                  <button
+                    type="button"
+                    onClick={onContinueSaved}
+                    className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-[#2A2E3F] bg-[#0D0F15] px-4 py-2 text-xs font-semibold text-[#CBD5E1] transition-colors hover:border-[#3D435C] hover:text-[#F8FAFC]"
+                  >
+                    <HardDrive className="h-3.5 w-3.5 text-[#94A3B8]" />
+                    <span>Play Offline / Local Save</span>
+                  </button>
+                ) : (
+                  <a
+                    href="#setup"
+                    className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-[#2A2E3F] bg-[#0D0F15] px-4 py-2 text-xs font-semibold text-[#CBD5E1] transition-colors hover:border-[#3D435C] hover:text-[#F8FAFC]"
+                  >
+                    <HardDrive className="h-3.5 w-3.5 text-[#94A3B8]" />
+                    <span>Play Offline / Local Save</span>
+                  </a>
+                )}
+              </div>
+
+              {(googleAuthNotice || (!googleClientId && !googleUser)) && (
+                <p className="text-[11px] leading-relaxed text-[#94A3B8]">
+                  {googleAuthNotice ||
+                    'Local Save is always active. Add GOOGLE_CLIENT_ID on the server to enable cross-device Google Drive appDataFolder sync.'}
+                </p>
               )}
-              <a
-                href="#setup"
-                className={`inline-flex min-h-[46px] items-center gap-2 rounded-xl px-5 py-3 text-sm font-bold transition-colors ${
-                  savedRun
-                    ? 'border border-[#2A2E3F] bg-[#181B26] text-[#F8FAFC] hover:border-[#3D435C]'
-                    : 'bg-white text-zinc-950 hover:bg-zinc-200'
-                }`}
-              >
-                <span>Start New Game</span>
-                <ArrowRight className="h-4 w-4" />
-              </a>
             </div>
           </div>
 

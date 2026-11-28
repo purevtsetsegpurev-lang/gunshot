@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Circle,
@@ -31,6 +31,20 @@ import {
   getDynamicEmoji,
   getRelationshipTierInfo,
 } from '@/lib/game-rules';
+import {
+  DriveTokenExpiredError,
+  GOOGLE_DRIVE_SCOPES,
+  fetchAppConfig,
+  fetchGoogleUserInfo,
+  googleDriveSync,
+  loadGoogleIdentityServices,
+  mergeCustomUniverses,
+  resolveCloudVsLocalSave,
+  type CloudSavePayload,
+  type DriveSyncStatus,
+  type GoogleTokenClient,
+  type GoogleUserProfile,
+} from '@/lib/google-drive-sync';
 import AvatarImage from './AvatarImage';
 import TopNav, { type ActiveTab } from './TopNav';
 import StoriesBar from './StoriesBar';
@@ -107,19 +121,72 @@ export default function StatusPulseApp() {
   const [showApiKeySettings, setShowApiKeySettings] = useState(false);
   const [toasts, setToasts] = useState<NotificationToast[]>([]);
 
-  const pushToast = (
-    title: string,
-    detail: string,
-    tone: NotificationToast['tone'] = 'neutral',
-  ) => {
-    const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    setToasts((prev) => [...prev.slice(-2), { id, title, detail, tone }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 4500);
-  };
+  // Google Sign-In & Drive appDataFolder sync state (access token strictly in memory)
+  const [googleClientId, setGoogleClientId] = useState('');
+  const [googleUser, setGoogleUser] = useState<GoogleUserProfile | null>(null);
+  const [driveSyncStatus, setDriveSyncStatus] = useState<DriveSyncStatus>('idle');
+  const [isGoogleAuthLoading, setIsGoogleAuthLoading] = useState(false);
+  const [googleAuthNotice, setGoogleAuthNotice] = useState<string | null>(null);
 
-  // Load saved state & ?autostart=1 on mount
+  const accessTokenRef = useRef<string | null>(null);
+  const tokenExpiresAtRef = useRef<number>(0);
+  const tokenClientRef = useRef<GoogleTokenClient | null>(null);
+  const driveFileIdRef = useRef<string | null>(null);
+  const pendingImmediateSyncRef = useRef<boolean>(false);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastCloudCheckAtRef = useRef<number>(0);
+  const isApplyingCloudRef = useRef<boolean>(false);
+  const tokenExpiredNotifiedRef = useRef<boolean>(false);
+
+  const gameStateRef = useRef<GameState | null>(null);
+  const savedRunRef = useRef<GameState | null>(null);
+  const customUniversesRef = useRef<UniverseConfig[]>([]);
+  const googleUserRef = useRef<GoogleUserProfile | null>(null);
+  const googleClientIdRef = useRef<string>('');
+
+  useEffect(() => {
+    gameStateRef.current = gameState;
+  }, [gameState]);
+  useEffect(() => {
+    savedRunRef.current = savedRun;
+  }, [savedRun]);
+  useEffect(() => {
+    customUniversesRef.current = customUniverses;
+  }, [customUniverses]);
+  useEffect(() => {
+    googleUserRef.current = googleUser;
+  }, [googleUser]);
+  useEffect(() => {
+    googleClientIdRef.current = googleClientId;
+  }, [googleClientId]);
+
+  const pushToast = useCallback(
+    (
+      title: string,
+      detail: string,
+      tone: NotificationToast['tone'] = 'neutral',
+      action?: { label: string; onAction: () => void },
+    ) => {
+      const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      setToasts((prev) => [
+        ...prev.slice(-2),
+        {
+          id,
+          title,
+          detail,
+          tone,
+          actionLabel: action?.label,
+          onAction: action?.onAction,
+        },
+      ]);
+      setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, action ? 9000 : 4500);
+    },
+    [],
+  );
+
+  // Load saved state, /api/config, & ?autostart=1 on mount
   useEffect(() => {
     let loadedRun: GameState | null = null;
     let loadedCustom: UniverseConfig[] = [];
@@ -160,9 +227,18 @@ export default function StatusPulseApp() {
       }
       setHydrated(true);
     });
+
+    fetchAppConfig().then(({ googleClientId: cid }) => {
+      setGoogleClientId(cid);
+      if (cid) {
+        loadGoogleIdentityServices().catch(() => {
+          // Will retry lazily when the user clicks Sign In
+        });
+      }
+    });
   }, []);
 
-  // Automatically save every gameState update to localStorage
+  // Automatically save every gameState update to localStorage immediately
   useEffect(() => {
     if (!hydrated || !gameState) return;
     try {
@@ -172,6 +248,368 @@ export default function StatusPulseApp() {
       // Ignore quota errors
     }
   }, [gameState, hydrated]);
+
+  const handleTokenExpired = useCallback(
+    (reconnectFn: () => void) => {
+      accessTokenRef.current = null;
+      tokenExpiresAtRef.current = 0;
+      setDriveSyncStatus('expired');
+      if (!tokenExpiredNotifiedRef.current) {
+        tokenExpiredNotifiedRef.current = true;
+        pushToast(
+          'Google Drive Session Expired',
+          'Your 1-hour cloud session expired. Local progress is safe — reconnect in 1 click.',
+          'warning',
+          {
+            label: 'Reconnect Google Drive',
+            onAction: reconnectFn,
+          },
+        );
+      }
+    },
+    [pushToast],
+  );
+
+  const getValidAccessToken = useCallback((): string | null => {
+    const token = accessTokenRef.current;
+    if (!token) return null;
+    if (tokenExpiresAtRef.current > 0 && Date.now() >= tokenExpiresAtRef.current) {
+      return null;
+    }
+    return token;
+  }, []);
+
+  const applyCloudPayload = useCallback(
+    (payload: CloudSavePayload, fileId: string, options?: { openRun?: boolean }) => {
+      driveFileIdRef.current = fileId;
+      isApplyingCloudRef.current = true;
+
+      const mergedCustom = mergeCustomUniverses(
+        customUniversesRef.current,
+        payload.customUniverses ?? [],
+      );
+      setCustomUniverses(mergedCustom);
+      try {
+        localStorage.setItem(STORAGE_KEY_UNIVERSES, JSON.stringify(mergedCustom));
+      } catch {
+        // Ignore quota errors
+      }
+
+      if (payload.gameState) {
+        const migrated = migrateSavedRun({
+          ...payload.gameState,
+          updatedAt: payload.updatedAt || payload.gameState.updatedAt,
+        });
+        setSavedRun(migrated);
+        try {
+          localStorage.setItem(STORAGE_KEY_RUN, JSON.stringify(migrated));
+        } catch {
+          // Ignore quota errors
+        }
+        if (options?.openRun || gameStateRef.current) {
+          setGameState(migrated);
+        }
+      }
+    },
+    [],
+  );
+
+  const pushStateToDrive = useCallback(
+    async (token: string, reconnectFn: () => void): Promise<boolean> => {
+      const currentRun = gameStateRef.current ?? savedRunRef.current;
+      const currentCustom = customUniversesRef.current;
+      if (!currentRun && currentCustom.length === 0) {
+        setDriveSyncStatus('synced');
+        return true;
+      }
+
+      setDriveSyncStatus('syncing');
+      try {
+        const nowIso = new Date().toISOString();
+        const payload: CloudSavePayload = {
+          version: 1,
+          updatedAt: currentRun?.updatedAt || nowIso,
+          gameState: currentRun ? { ...currentRun, updatedAt: currentRun.updatedAt || nowIso } : null,
+          customUniverses: currentCustom,
+        };
+        const meta = await googleDriveSync.saveGameState(token, payload, driveFileIdRef.current);
+        driveFileIdRef.current = meta.id;
+        setDriveSyncStatus('synced');
+        return true;
+      } catch (err) {
+        if (err instanceof DriveTokenExpiredError) {
+          handleTokenExpired(reconnectFn);
+          return false;
+        }
+        setDriveSyncStatus('error');
+        return false;
+      }
+    },
+    [handleTokenExpired],
+  );
+
+  const reconcileWithDrive = useCallback(
+    async (
+      token: string,
+      reconnectFn: () => void,
+      options?: { openRunOnCloudLoad?: boolean; showToast?: boolean },
+    ) => {
+      setDriveSyncStatus('syncing');
+      try {
+        const cloud = await googleDriveSync.loadLatestSave(token);
+        const localRun = gameStateRef.current ?? savedRunRef.current;
+
+        if (!cloud) {
+          if (localRun || customUniversesRef.current.length > 0) {
+            await pushStateToDrive(token, reconnectFn);
+          } else {
+            setDriveSyncStatus('synced');
+          }
+          return;
+        }
+
+        driveFileIdRef.current = cloud.file.id;
+        const decision = resolveCloudVsLocalSave({
+          hasLocalGameState: Boolean(localRun),
+          localUpdatedAt: localRun?.updatedAt,
+          hasCloudGameState: Boolean(cloud.payload.gameState),
+          cloudUpdatedAt: cloud.payload.updatedAt,
+          cloudModifiedTime: cloud.file.modifiedTime,
+        });
+
+        if (decision === 'use_cloud') {
+          applyCloudPayload(cloud.payload, cloud.file.id, {
+            openRun: options?.openRunOnCloudLoad,
+          });
+          setDriveSyncStatus('synced');
+          if (options?.showToast) {
+            pushToast(
+              'Cloud Save Synced',
+              'Loaded newer progress from your Google Drive appDataFolder.',
+              'positive',
+            );
+          }
+        } else if (decision === 'use_local') {
+          await pushStateToDrive(token, reconnectFn);
+        } else {
+          // Ensure any cloud custom universes are merged seamlessly
+          if ((cloud.payload.customUniverses ?? []).length > 0) {
+            const merged = mergeCustomUniverses(
+              customUniversesRef.current,
+              cloud.payload.customUniverses,
+            );
+            if (merged.length > customUniversesRef.current.length) {
+              setCustomUniverses(merged);
+              try {
+                localStorage.setItem(STORAGE_KEY_UNIVERSES, JSON.stringify(merged));
+              } catch {
+                // Ignore quota
+              }
+            }
+          }
+          setDriveSyncStatus('synced');
+        }
+      } catch (err) {
+        if (err instanceof DriveTokenExpiredError) {
+          handleTokenExpired(reconnectFn);
+          return;
+        }
+        setDriveSyncStatus('error');
+      }
+    },
+    [applyCloudPayload, handleTokenExpired, pushStateToDrive, pushToast],
+  );
+
+  const signInGoogleRef = useRef<() => void>(() => {});
+
+  const handleSignInGoogle = useCallback(async () => {
+    const clientId = googleClientIdRef.current;
+    if (!clientId) {
+      const msg =
+        'Google Client ID is not configured on this server (GOOGLE_CLIENT_ID is empty). Playing with Offline / Local Save.';
+      setGoogleAuthNotice(msg);
+      pushToast('Offline / Local Save Active', msg, 'neutral');
+      return;
+    }
+
+    setIsGoogleAuthLoading(true);
+    setGoogleAuthNotice(null);
+    try {
+      await loadGoogleIdentityServices();
+      const oauth2 = window.google?.accounts?.oauth2;
+      if (!oauth2?.initTokenClient) {
+        throw new Error('Google Identity Services failed to initialize.');
+      }
+
+      const client = oauth2.initTokenClient({
+        client_id: clientId,
+        scope: GOOGLE_DRIVE_SCOPES,
+        callback: async (tokenResponse) => {
+          if (tokenResponse.error || !tokenResponse.access_token) {
+            setIsGoogleAuthLoading(false);
+            setDriveSyncStatus(googleUserRef.current ? 'expired' : 'error');
+            pushToast(
+              'Google Sign-In Cancelled',
+              tokenResponse.error_description || 'Could not obtain Google Drive permission.',
+              'warning',
+            );
+            return;
+          }
+
+          const token = tokenResponse.access_token;
+          const expiresInSec =
+            typeof tokenResponse.expires_in === 'number' ? tokenResponse.expires_in : 3600;
+          accessTokenRef.current = token;
+          tokenExpiresAtRef.current = Date.now() + Math.max(60, expiresInSec - 90) * 1000;
+          tokenExpiredNotifiedRef.current = false;
+
+          try {
+            const profile = await fetchGoogleUserInfo(token);
+            setGoogleUser(profile);
+            await reconcileWithDrive(token, () => signInGoogleRef.current(), {
+              openRunOnCloudLoad: !gameStateRef.current,
+              showToast: true,
+            });
+          } catch (err) {
+            setDriveSyncStatus('error');
+            pushToast(
+              'Cloud Sync Failed',
+              err instanceof Error ? err.message : 'Could not load Google Drive profile.',
+              'warning',
+            );
+          } finally {
+            setIsGoogleAuthLoading(false);
+          }
+        },
+        error_callback: () => {
+          setIsGoogleAuthLoading(false);
+        },
+      });
+
+      tokenClientRef.current = client;
+      client.requestAccessToken({ prompt: googleUserRef.current ? '' : 'consent' });
+    } catch (err) {
+      setIsGoogleAuthLoading(false);
+      pushToast(
+        'Google Sign-In Unavailable',
+        err instanceof Error ? err.message : 'Could not load Google Identity Services.',
+        'warning',
+      );
+    }
+  }, [pushToast, reconcileWithDrive]);
+
+  useEffect(() => {
+    signInGoogleRef.current = handleSignInGoogle;
+  }, [handleSignInGoogle]);
+
+  const handleSignOutGoogle = useCallback(() => {
+    const token = accessTokenRef.current;
+    if (token) {
+      try {
+        window.google?.accounts?.oauth2?.revoke?.(token);
+      } catch {
+        // Ignore revoke error
+      }
+    }
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    accessTokenRef.current = null;
+    tokenExpiresAtRef.current = 0;
+    driveFileIdRef.current = null;
+    tokenExpiredNotifiedRef.current = false;
+    setGoogleUser(null);
+    setDriveSyncStatus('idle');
+    pushToast('Signed Out', 'Google Drive sync disconnected. Your local save remains intact.', 'neutral');
+  }, [pushToast]);
+
+  const handleManualSyncNow = useCallback(async () => {
+    const token = getValidAccessToken();
+    if (!token) {
+      if (googleUserRef.current) {
+        handleTokenExpired(handleSignInGoogle);
+      } else {
+        handleSignInGoogle();
+      }
+      return;
+    }
+    const ok = await pushStateToDrive(token, handleSignInGoogle);
+    if (ok) {
+      pushToast('Drive Synced', 'Your game state and photos are backed up to Google Drive.', 'positive');
+    }
+  }, [getValidAccessToken, handleSignInGoogle, handleTokenExpired, pushStateToDrive, pushToast]);
+
+  // 2-second debounced auto-sync (+ immediate sync on critical game actions)
+  useEffect(() => {
+    if (!hydrated || !googleUser) return;
+    if (isApplyingCloudRef.current) {
+      isApplyingCloudRef.current = false;
+      pendingImmediateSyncRef.current = false;
+      return;
+    }
+
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+
+    const isImmediate = pendingImmediateSyncRef.current;
+    pendingImmediateSyncRef.current = false;
+    const delayMs = isImmediate ? 0 : 2000;
+
+    debounceTimerRef.current = setTimeout(() => {
+      const latestToken = getValidAccessToken();
+      if (!latestToken) {
+        handleTokenExpired(() => signInGoogleRef.current());
+        return;
+      }
+      pushStateToDrive(latestToken, () => signInGoogleRef.current());
+    }, delayMs);
+
+    return () => {
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+    };
+  }, [
+    gameState,
+    customUniverses,
+    googleUser,
+    hydrated,
+    getValidAccessToken,
+    handleTokenExpired,
+    pushStateToDrive,
+  ]);
+
+  // Check Google Drive for newer cross-device save when refocusing the tab
+  useEffect(() => {
+    const checkCloudOnFocus = () => {
+      if (document.visibilityState === 'hidden') return;
+      if (!googleUserRef.current) return;
+      const now = Date.now();
+      if (now - lastCloudCheckAtRef.current < 10_000) return;
+      lastCloudCheckAtRef.current = now;
+
+      const token = getValidAccessToken();
+      if (!token) {
+        handleTokenExpired(handleSignInGoogle);
+        return;
+      }
+      reconcileWithDrive(token, handleSignInGoogle, {
+        openRunOnCloudLoad: false,
+        showToast: true,
+      });
+    };
+
+    window.addEventListener('focus', checkCloudOnFocus);
+    document.addEventListener('visibilitychange', checkCloudOnFocus);
+    return () => {
+      window.removeEventListener('focus', checkCloudOnFocus);
+      document.removeEventListener('visibilitychange', checkCloudOnFocus);
+    };
+  }, [getValidAccessToken, handleSignInGoogle, handleTokenExpired, reconcileWithDrive]);
 
   const allUniverses = useMemo(
     () => [
@@ -204,6 +642,7 @@ export default function StatusPulseApp() {
     let notifications = state.notifications;
 
     if (res.actUnlocked) {
+      pendingImmediateSyncRef.current = true;
       const nextAct = res.acts.find((a) => a.actNumber === res.currentActNumber);
       const actTitle = nextAct ? nextAct.title : 'New chapter available in Story Arc.';
       pushToast(`Act ${res.currentActNumber} Unlocked`, actTitle, 'positive');
@@ -338,6 +777,7 @@ export default function StatusPulseApp() {
         }
       : null;
 
+    pendingImmediateSyncRef.current = true;
     setGameState((prev) => {
       if (!prev) return prev;
       const nextPosts = extraLeakPost
@@ -490,6 +930,7 @@ export default function StatusPulseApp() {
 
   // Finalizing Activity updates Reputation & Relationships, records Activity History, and leaks ONLY through Anonymous News Accounts
   const handleFinalizeActivity = (draft: ActivityDraft) => {
+    pendingImmediateSyncRef.current = true;
     setGameState((prev) => {
       if (!prev) return prev;
       const newsAccounts = prev.characters.filter((c) => c.isNewsAccount);
@@ -751,6 +1192,7 @@ export default function StatusPulseApp() {
     };
 
     // Optimistically add player's message and add contact if not yet in dmThreads
+    pendingImmediateSyncRef.current = true;
     setGameState((prev) => {
       if (!prev) return prev;
       const exists = prev.dmThreads.some((t) => t.characterId === characterId);
@@ -796,6 +1238,7 @@ export default function StatusPulseApp() {
       isFromPlayer: false,
     };
 
+    pendingImmediateSyncRef.current = true;
     setGameState((prev) => {
       if (!prev) return prev;
       const dmThreads = prev.dmThreads.map((t) =>
@@ -1378,12 +1821,50 @@ export default function StatusPulseApp() {
           onContinueSaved={() => savedRun && setGameState(savedRun)}
           onStartNewGame={handleStartNewGame}
           onOpenCreateUniverse={() => setCreateUniverseOpen(true)}
+          googleClientId={googleClientId}
+          googleUser={googleUser}
+          driveSyncStatus={driveSyncStatus}
+          isGoogleAuthLoading={isGoogleAuthLoading}
+          googleAuthNotice={googleAuthNotice}
+          onSignInGoogle={handleSignInGoogle}
+          onSignOutGoogle={handleSignOutGoogle}
         />
         {createUniverseOpen && (
           <CreateUniverseModal
             onClose={() => setCreateUniverseOpen(false)}
             onCreateUniverse={handleCreateUniverse}
           />
+        )}
+        {toasts.length > 0 && (
+          <div
+            aria-live="polite"
+            className="fixed bottom-5 right-4 z-50 flex w-full max-w-sm flex-col gap-2"
+          >
+            {toasts.map((t) => (
+              <div
+                key={t.id}
+                className={`rounded-xl border px-4 py-3 shadow-2xl ${
+                  t.tone === 'warning'
+                    ? 'border-rose-500/40 bg-[#1B1217] text-rose-100'
+                    : t.tone === 'positive'
+                      ? 'border-emerald-500/40 bg-[#121917] text-[#F8FAFC]'
+                      : 'border-[#2A2E3F] bg-[#12141C] text-[#F8FAFC]'
+                }`}
+              >
+                <p className="text-xs font-bold">{t.title}</p>
+                <p className="mt-0.5 line-clamp-2 text-xs text-[#CBD5E1]">{t.detail}</p>
+                {t.actionLabel && t.onAction && (
+                  <button
+                    type="button"
+                    onClick={t.onAction}
+                    className="mt-2 inline-flex items-center rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-zinc-950 hover:bg-zinc-200"
+                  >
+                    {t.actionLabel}
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
         )}
       </>
     );
@@ -1415,6 +1896,12 @@ export default function StatusPulseApp() {
         activitiesCount={gameState.activityHistory.length}
         dayNumber={gameState.dayNumber}
         onOpenSettings={() => setShowApiKeySettings(true)}
+        googleUser={googleUser}
+        googleClientId={googleClientId}
+        driveSyncStatus={driveSyncStatus}
+        onSyncNow={handleManualSyncNow}
+        onReconnectDrive={handleSignInGoogle}
+        onSignOutGoogle={handleSignOutGoogle}
       />
 
       {/* Toast Stack */}
@@ -1436,6 +1923,15 @@ export default function StatusPulseApp() {
             >
               <p className="text-xs font-bold">{t.title}</p>
               <p className="mt-0.5 line-clamp-2 text-xs text-[#CBD5E1]">{t.detail}</p>
+              {t.actionLabel && t.onAction && (
+                <button
+                  type="button"
+                  onClick={t.onAction}
+                  className="mt-2 inline-flex items-center rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-zinc-950 hover:bg-zinc-200"
+                >
+                  {t.actionLabel}
+                </button>
+              )}
             </div>
           ))}
         </div>

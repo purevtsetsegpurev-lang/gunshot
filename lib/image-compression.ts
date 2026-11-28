@@ -17,9 +17,9 @@ export async function compressImageFile(
   options: CompressImageOptions = {},
 ): Promise<string> {
   const {
-    maxWidth = 1000,
-    maxHeight = 1000,
-    quality = 0.82,
+    maxWidth = 800,
+    maxHeight = 800,
+    quality = 0.8,
     mimeType = 'image/jpeg',
   } = options;
 
@@ -53,7 +53,6 @@ export async function compressImageFile(
           throw new Error('Canvas 2D context unavailable');
         }
 
-        // Fill background with subtle dark color if transparent PNG converted to JPEG
         if (mimeType === 'image/jpeg') {
           ctx.fillStyle = '#0F1117';
           ctx.fillRect(0, 0, width, height);
@@ -64,7 +63,6 @@ export async function compressImageFile(
         const dataUrl = canvas.toDataURL(mimeType, quality);
         resolve(dataUrl);
       } catch {
-        // Fallback to direct FileReader if canvas conversion fails
         const fallbackReader = new FileReader();
         fallbackReader.onload = () =>
           resolve(typeof fallbackReader.result === 'string' ? fallbackReader.result : '');
@@ -85,3 +83,66 @@ export async function compressImageFile(
     img.src = objectUrl;
   });
 }
+
+/**
+ * Re-compresses an existing base64 image data URL (ignoring SVG/http URLs).
+ */
+export async function compressDataUrl(
+  dataUrl: string,
+  options: CompressImageOptions = {},
+): Promise<string> {
+  if (
+    typeof window === 'undefined' ||
+    !dataUrl ||
+    !dataUrl.startsWith('data:image/') ||
+    dataUrl.startsWith('data:image/svg+xml')
+  ) {
+    return dataUrl;
+  }
+
+  const {
+    maxWidth = 800,
+    maxHeight = 800,
+    quality = 0.8,
+    mimeType = 'image/jpeg',
+  } = options;
+
+  // Skip re-encoding if already small (< 40 KB) and already JPEG
+  if (dataUrl.startsWith('data:image/jpeg') && dataUrl.length < 55_000) {
+    return dataUrl;
+  }
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        let { width, height } = img;
+        if (width > maxWidth || height > maxHeight) {
+          const ratio = Math.min(maxWidth / width, maxHeight / height);
+          width = Math.max(1, Math.round(width * ratio));
+          height = Math.max(1, Math.round(height * ratio));
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, width);
+        canvas.height = Math.max(1, height);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(dataUrl);
+          return;
+        }
+        if (mimeType === 'image/jpeg') {
+          ctx.fillStyle = '#0F1117';
+          ctx.fillRect(0, 0, width, height);
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        const out = canvas.toDataURL(mimeType, quality);
+        resolve(out.length < dataUrl.length ? out : dataUrl);
+      } catch {
+        resolve(dataUrl);
+      }
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
