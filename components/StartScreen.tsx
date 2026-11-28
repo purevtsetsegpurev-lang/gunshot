@@ -6,6 +6,7 @@ import type { GameMode, GameState, UniverseConfig } from '@/lib/types';
 import { BUILTIN_PORTRAITS } from '@/lib/avatars';
 import { formatCompactNumber } from '@/lib/game-rules';
 import AvatarImage from './AvatarImage';
+import { compressImageFile } from '@/lib/image-compression';
 
 interface StartScreenProps {
   universes: UniverseConfig[];
@@ -48,16 +49,22 @@ export default function StartScreen({
     setPlayerBio(uni.defaultPlayerBio);
   };
 
-  const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setPlayerAvatar(reader.result);
+    try {
+      const compressed = await compressImageFile(file, {
+        maxWidth: 500,
+        maxHeight: 500,
+        quality: 0.82,
+      });
+      if (compressed) {
+        setPlayerAvatar(compressed);
       }
-    };
-    reader.readAsDataURL(file);
+    } catch {
+      // Ignore fallback
+    }
+    e.target.value = '';
   };
 
   const handleLaunch = (e: React.FormEvent) => {

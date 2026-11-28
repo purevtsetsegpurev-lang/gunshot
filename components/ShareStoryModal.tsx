@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { ImagePlus, Search, X } from 'lucide-react';
 import { isSafeImageUrl } from '@/lib/game-rules';
+import { compressImageFile } from '@/lib/image-compression';
 
 interface ShareStoryModalProps {
   universeName?: string;
@@ -25,22 +26,24 @@ export default function ShareStoryModal({
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState('');
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 3 * 1024 * 1024) {
-      setError('Please pick an image under 3MB.');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setSelectedImage(reader.result);
+    try {
+      const compressed = await compressImageFile(file, {
+        maxWidth: 1000,
+        maxHeight: 1000,
+        quality: 0.82,
+      });
+      if (compressed) {
+        setSelectedImage(compressed);
         setCustomUrl('');
         setError('');
       }
-    };
-    reader.readAsDataURL(file);
+    } catch {
+      setError('Failed to process image.');
+    }
+    e.target.value = '';
   };
 
   const handleApplyUrl = () => {

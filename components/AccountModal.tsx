@@ -27,6 +27,7 @@ import {
   isSafeImageUrl,
 } from '@/lib/game-rules';
 import AvatarImage from './AvatarImage';
+import { compressImageFile } from '@/lib/image-compression';
 
 export const DEFAULT_GALLERY_PHOTOS = [
   'https://i.pinimg.com/736x/48/a6/9e/48a69e3a2bb373e86aa21370fa83ed84.jpg',
@@ -133,24 +134,24 @@ export default function AccountModal({
     setEditing(false);
   };
 
-  const handleUploadGalleryPhoto = (
+  const handleUploadGalleryPhoto = async (
     slotIdx: number,
     e: React.ChangeEvent<HTMLInputElement>,
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 8 * 1024 * 1024) {
-      setGalleryError('Image must be under 8MB.');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
+    try {
+      const compressed = await compressImageFile(file, {
+        maxWidth: 1000,
+        maxHeight: 1000,
+        quality: 0.82,
+      });
+      if (compressed) {
         const next = [...galleryPhotos];
-        next[slotIdx] = reader.result;
+        next[slotIdx] = compressed;
         setGalleryPhotos(next);
         setGalleryError('');
-        // Also auto-save if uploading outside of edit mode (e.g. from lightbox)
+        // Also auto-save if uploading outside of edit mode
         if (!editing) {
           onUpdateCharacter({
             ...character,
@@ -158,26 +159,26 @@ export default function AccountModal({
           });
         }
       }
-    };
-    reader.readAsDataURL(file);
+    } catch {
+      setGalleryError('Failed to process image.');
+    }
     e.target.value = '';
   };
 
-  const handleDirectUploadToGallery = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleDirectUploadToGallery = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 8 * 1024 * 1024) {
-      setGalleryError('Image must be under 8MB.');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
+    try {
+      const compressed = await compressImageFile(file, {
+        maxWidth: 1000,
+        maxHeight: 1000,
+        quality: 0.82,
+      });
+      if (compressed) {
         const current = getEffectiveGalleryPhotos(character.galleryPhotos ?? galleryPhotos);
         const next = [...current];
-        // Replace current lightbox index or first frame
         const targetIndex = lightboxIndex !== null ? lightboxIndex : 0;
-        next[targetIndex] = reader.result;
+        next[targetIndex] = compressed;
         setGalleryPhotos(next);
         onUpdateCharacter({
           ...character,
@@ -185,27 +186,30 @@ export default function AccountModal({
         });
         setGalleryError('');
       }
-    };
-    reader.readAsDataURL(file);
+    } catch {
+      setGalleryError('Failed to process image.');
+    }
     e.target.value = '';
   };
 
-  const handleFileAvatar = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileAvatar = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 5 * 1024 * 1024) {
-      setAvatarError('Photo must be under 5MB.');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        onUpdateCharacter({ ...character, avatar: reader.result });
+    try {
+      const compressed = await compressImageFile(file, {
+        maxWidth: 500,
+        maxHeight: 500,
+        quality: 0.82,
+      });
+      if (compressed) {
+        onUpdateCharacter({ ...character, avatar: compressed });
         setAvatarError('');
         setShowPortraitPicker(false);
       }
-    };
-    reader.readAsDataURL(file);
+    } catch {
+      setAvatarError('Failed to process photo.');
+    }
+    e.target.value = '';
   };
 
   const handleApplyAvatarUrl = () => {

@@ -5,6 +5,7 @@ import { ImagePlus, RefreshCw, Search, Send, Sparkles, Users, X } from 'lucide-r
 import type { ActivityDraft, Character } from '@/lib/types';
 import { isSafeImageUrl } from '@/lib/game-rules';
 import AvatarImage from './AvatarImage';
+import { compressImageFile } from '@/lib/image-compression';
 
 interface FeedComposerProps {
   universeName?: string;
@@ -58,22 +59,24 @@ export default function FeedComposer({
   const [activityError, setActivityError] = useState('');
   const [isGeneratingActivity, setIsGeneratingActivity] = useState(false);
 
-  const handleUploadPostImage = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUploadPostImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 3 * 1024 * 1024) {
-      setPostError('Image must be under 3MB.');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setPostImage(reader.result);
+    try {
+      const compressed = await compressImageFile(file, {
+        maxWidth: 1000,
+        maxHeight: 1000,
+        quality: 0.82,
+      });
+      if (compressed) {
+        setPostImage(compressed);
         setCustomImageUrl('');
         setPostError('');
       }
-    };
-    reader.readAsDataURL(file);
+    } catch {
+      setPostError('Failed to process image.');
+    }
+    e.target.value = '';
   };
 
   const handleSearchPinterestPhotos = async () => {

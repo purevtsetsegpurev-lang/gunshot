@@ -15,6 +15,7 @@ import {
 import AvatarImage from './AvatarImage';
 import { getApiHeaders } from '@/lib/api-client';
 import { DEFAULT_GALLERY_PHOTOS } from './AccountModal';
+import { compressImageFile } from '@/lib/image-compression';
 
 interface CharacterCreatorModalProps {
   universeName: string;
@@ -93,43 +94,46 @@ export default function CharacterCreatorModal({
     }
   };
 
-  const handleUploadPhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUploadPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 3 * 1024 * 1024) {
-      setError('Image must be under 3MB.');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setAvatar(reader.result);
+    try {
+      const compressed = await compressImageFile(file, {
+        maxWidth: 500,
+        maxHeight: 500,
+        quality: 0.82,
+      });
+      if (compressed) {
+        setAvatar(compressed);
         setError('');
       }
-    };
-    reader.readAsDataURL(file);
+    } catch {
+      setError('Failed to process image.');
+    }
+    e.target.value = '';
   };
 
-  const handleUploadGalleryPhoto = (
+  const handleUploadGalleryPhoto = async (
     slotIdx: number,
     e: React.ChangeEvent<HTMLInputElement>,
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 5 * 1024 * 1024) {
-      setError('Image must be under 5MB.');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
+    try {
+      const compressed = await compressImageFile(file, {
+        maxWidth: 1000,
+        maxHeight: 1000,
+        quality: 0.82,
+      });
+      if (compressed) {
         const next = [...galleryPhotos];
-        next[slotIdx] = reader.result;
+        next[slotIdx] = compressed;
         setGalleryPhotos(next);
         setError('');
       }
-    };
-    reader.readAsDataURL(file);
+    } catch {
+      setError('Failed to process image.');
+    }
     e.target.value = '';
   };
 
