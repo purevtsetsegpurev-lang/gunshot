@@ -1,0 +1,6 @@
+{
+  "name": "STATUS: PULSE",
+  "description": "AI-powered social media, celebrity, and fandom life simulator across original and iconic universes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

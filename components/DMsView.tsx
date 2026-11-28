@@ -1,0 +1,417 @@
+'use client';
+
+import React, { useState } from 'react';
+import { Ban, MessageCircle, Search, Send, ShieldCheck, UserPlus, X } from 'lucide-react';
+import type { Character, DMThread } from '@/lib/types';
+import { getDynamicEmoji, getRelationshipTierInfo } from '@/lib/game-rules';
+import AvatarImage from './AvatarImage';
+
+interface DMsViewProps {
+  player: Character;
+  characters: Character[];
+  threads: DMThread[];
+  selectedCharacterId: string | null;
+  onSelectCharacter: (characterId: string) => void;
+  onAddContact: (characterId: string) => void;
+  onSendDm: (characterId: string, text: string) => Promise<void>;
+  onOpenAccount: (characterId: string) => void;
+  onToggleBlock?: (characterId: string) => void;
+}
+
+export default function DMsView({
+  player,
+  characters,
+  threads,
+  selectedCharacterId,
+  onSelectCharacter,
+  onAddContact,
+  onSendDm,
+  onOpenAccount,
+  onToggleBlock,
+}: DMsViewProps) {
+  const [messageText, setMessageText] = useState('');
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Only show contacts that have been added into dmThreads during gameplay!
+  const threadIds = new Set(threads.map((t) => t.characterId));
+  const addedContacts = threads
+    .map((t) => characters.find((c) => c.id === t.characterId))
+    .filter((c): c is Character => Boolean(c && !c.isNewsAccount));
+
+  const activeId =
+    selectedCharacterId && threadIds.has(selectedCharacterId)
+      ? selectedCharacterId
+      : addedContacts[0]?.id ?? null;
+
+  const activeCharacter = addedContacts.find((c) => c.id === activeId) ?? null;
+  const activeThread = threads.find((t) => t.characterId === activeId) ?? null;
+
+  // Characters eligible to be added as new DM contacts (exclude news & blocked)
+  const availableToAdd = characters.filter((c) => {
+    if (c.isNewsAccount || c.isBlocked || threadIds.has(c.id)) return false;
+    if (!searchQuery.trim()) return true;
+    const q = searchQuery.toLowerCase();
+    return (
+      c.name.toLowerCase().includes(q) ||
+      c.handle.toLowerCase().includes(q) ||
+      c.role.toLowerCase().includes(q)
+    );
+  });
+
+  const handleSend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeCharacter || !messageText.trim()) return;
+    setError('');
+    setSending(true);
+    try {
+      const payload = messageText.trim();
+      setMessageText('');
+      await onSendDm(activeCharacter.id, payload);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to send DM.');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        {/* Left Conversation Contacts List (starts empty!) */}
+        <aside className="rounded-2xl border border-[#232634] bg-[#12141C] p-3.5 lg:col-span-4">
+          <div className="mb-3 flex items-center justify-between gap-2 px-1 pt-0.5">
+            <div>
+              <h2 className="text-sm font-bold text-[#F8FAFC]">Direct Messages</h2>
+              <p className="text-[11px] text-[#94A3B8] tabular-nums">
+                {addedContacts.length} {addedContacts.length === 1 ? 'contact' : 'contacts'} added
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setPickerOpen(true);
+              }}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-xs font-bold text-zinc-950 transition-colors hover:bg-zinc-200 whitespace-nowrap"
+            >
+              <UserPlus className="h-3.5 w-3.5" />
+              <span>Add Contact</span>
+            </button>
+          </div>
+
+          {addedContacts.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-[#2A2E3F] bg-[#0D0F15] p-6 text-center">
+              <MessageCircle className="mx-auto h-7 w-7 text-[#64748B]" />
+              <p className="mt-2.5 text-xs font-bold text-[#F8FAFC]">Your Inbox Is Empty</p>
+              <p className="mt-1 text-[11px] leading-relaxed text-[#94A3B8]">
+                Contacts are not pre-loaded. Add characters as you meet them, click Message on a profile, or wait for someone to slide into your DMs.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setPickerOpen(true);
+                }}
+                className="mt-4 inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[#2E3348] bg-[#181B26] px-3.5 py-1.5 text-xs font-semibold text-[#F8FAFC] hover:border-indigo-400"
+              >
+                <UserPlus className="h-3.5 w-3.5" />
+                <span>Add First Contact</span>
+              </button>
+            </div>
+          ) : (
+            <div className="max-h-[540px] space-y-1.5 overflow-y-auto">
+              {addedContacts.map((char) => {
+                const thread = threads.find((t) => t.characterId === char.id);
+                const lastMsg = thread?.messages[thread.messages.length - 1];
+                const isSelected = activeCharacter?.id === char.id;
+                const tier = getRelationshipTierInfo(char.relationshipScore);
+                return (
+                  <button
+                    key={char.id}
+                    type="button"
+                    onClick={() => onSelectCharacter(char.id)}
+                    className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors ${
+                      isSelected
+                        ? 'border border-indigo-500/40 bg-[#1B1F30] text-[#F8FAFC]'
+                        : 'border border-transparent text-[#F8FAFC] hover:bg-[#181B26]'
+                    }`}
+                  >
+                    <AvatarImage src={char.avatar} name={char.name} sizeClass="h-10 w-10" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-xs font-bold">
+                          {char.isBlocked ? '🚫' : tier.emoji} {char.name}
+                        </span>
+                        {thread && thread.unreadCount > 0 && !char.isBlocked && (
+                          <span className="text-[11px] font-bold text-indigo-400 tabular-nums shrink-0">
+                            {thread.unreadCount} new
+                          </span>
+                        )}
+                      </div>
+                      <p className="truncate text-xs text-[#94A3B8]">
+                        {char.isBlocked
+                          ? 'Blocked'
+                          : lastMsg
+                            ? lastMsg.text
+                            : `${getDynamicEmoji(char.specialDynamic)} ${char.specialDynamic} · Say hello`}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </aside>
+
+        {/* Right Active Thread */}
+        <section className="flex h-[600px] flex-col rounded-2xl border border-[#232634] bg-[#12141C] lg:col-span-8">
+          {activeCharacter ? (
+            <>
+              <div className="flex items-center justify-between border-b border-[#232634] px-5 py-3.5">
+                <button
+                  type="button"
+                  onClick={() => onOpenAccount(activeCharacter.id)}
+                  className="group flex items-center gap-3 text-left"
+                >
+                  <AvatarImage
+                    src={activeCharacter.avatar}
+                    name={activeCharacter.name}
+                    sizeClass="h-10 w-10 ring-1 ring-[#2A2E3F]"
+                  />
+                  <div>
+                    <p className="text-sm font-bold text-[#F8FAFC] group-hover:underline">
+                      {activeCharacter.name}
+                    </p>
+                    <p className="text-xs text-[#94A3B8] tabular-nums">
+                      {activeCharacter.handle} · {getDynamicEmoji(activeCharacter.specialDynamic)}{' '}
+                      {activeCharacter.specialDynamic} ·{' '}
+                      {getRelationshipTierInfo(activeCharacter.relationshipScore).emoji}{' '}
+                      {getRelationshipTierInfo(activeCharacter.relationshipScore).tierLabel} (
+                      {activeCharacter.relationshipScore}) · DM: {activeCharacter.dmFrequency}
+                    </p>
+                  </div>
+                </button>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  {onToggleBlock && (
+                    <button
+                      type="button"
+                      onClick={() => onToggleBlock(activeCharacter.id)}
+                      className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-semibold whitespace-nowrap ${
+                        activeCharacter.isBlocked
+                          ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                          : 'border-rose-500/35 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20'
+                      }`}
+                    >
+                      {activeCharacter.isBlocked ? (
+                        <>
+                          <ShieldCheck className="h-3.5 w-3.5" />
+                          <span>Unblock</span>
+                        </>
+                      ) : (
+                        <>
+                          <Ban className="h-3.5 w-3.5" />
+                          <span>Block</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onOpenAccount(activeCharacter.id)}
+                    className="rounded-xl border border-[#2A2E3F] bg-[#181B26] px-3 py-1.5 text-xs font-semibold text-[#F8FAFC] hover:border-[#3D435C] whitespace-nowrap"
+                  >
+                    View Profile
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex-1 space-y-3 overflow-y-auto p-5">
+                {!activeThread || activeThread.messages.length === 0 ? (
+                  <div className="flex h-full flex-col items-center justify-center text-center">
+                    <MessageCircle className="h-8 w-8 text-[#64748B]" />
+                    <p className="mt-2 text-sm font-semibold text-[#F8FAFC]">
+                      Message {activeCharacter.name}
+                    </p>
+                    <p className="mt-1 max-w-xs text-xs text-[#94A3B8]">
+                      Send a direct message shaped by your {activeCharacter.specialDynamic} dynamic.
+                    </p>
+                  </div>
+                ) : (
+                  activeThread.messages.map((msg) => (
+                    <div
+                      key={msg.id}
+                      className={`flex ${msg.isFromPlayer ? 'justify-end' : 'justify-start'}`}
+                    >
+                      <div
+                        className={`max-w-[78%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
+                          msg.isFromPlayer
+                            ? 'bg-indigo-600 text-white'
+                            : 'border border-[#262A3B] bg-[#181B26] text-[#F8FAFC]'
+                        }`}
+                      >
+                        <p>{msg.text}</p>
+                        <p
+                          className={`mt-1 text-[10px] ${
+                            msg.isFromPlayer ? 'text-indigo-200' : 'text-[#94A3B8]'
+                          }`}
+                        >
+                          {msg.isFromPlayer ? player.name : activeCharacter.name} · {msg.timestamp}
+                        </p>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {error && <p className="px-5 pb-2 text-xs font-medium text-rose-400">{error}</p>}
+
+              {activeCharacter.isBlocked ? (
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#232634] bg-[#0D0F15] p-4">
+                  <p className="text-xs font-medium text-rose-200">
+                    You blocked {activeCharacter.name}. Unblock to send or receive messages.
+                  </p>
+                  {onToggleBlock && (
+                    <button
+                      type="button"
+                      onClick={() => onToggleBlock(activeCharacter.id)}
+                      className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-2 text-xs font-bold text-emerald-300 hover:bg-emerald-500/25"
+                    >
+                      Unblock
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <form
+                  onSubmit={handleSend}
+                  className="flex items-center gap-2 border-t border-[#232634] p-4"
+                >
+                  <input
+                    type="text"
+                    value={messageText}
+                    onChange={(e) => setMessageText(e.target.value)}
+                    placeholder={`Write a DM to ${activeCharacter.name}...`}
+                    aria-label="Direct message input"
+                    className="flex-1 rounded-xl border border-[#2A2E3F] bg-[#0D0F15] px-4 py-2.5 text-sm text-[#F8FAFC] placeholder:text-[#64748B] focus:border-indigo-400 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={sending || !messageText.trim()}
+                    className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-white px-5 py-2 text-xs font-bold text-zinc-950 hover:bg-zinc-200 disabled:opacity-40"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    <span>{sending ? 'Sending...' : 'Send'}</span>
+                  </button>
+                </form>
+              )}
+            </>
+          ) : (
+            <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
+              <UserPlus className="h-10 w-10 text-[#64748B]" />
+              <h3 className="mt-3 text-base font-bold text-[#F8FAFC]">No DM Contacts Added Yet</h3>
+              <p className="mt-1.5 max-w-sm text-xs leading-relaxed text-[#94A3B8]">
+                Your DMs start blank like a real phone. Add a cast member to start texting, or open any profile in the Feed or Cast directory and tap Message.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setPickerOpen(true);
+                }}
+                className="mt-5 inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-white px-5 py-2 text-xs font-bold text-zinc-950 hover:bg-zinc-200"
+              >
+                <UserPlus className="h-4 w-4" />
+                <span>Add Contact</span>
+              </button>
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* Add Contact Picker Modal */}
+      {pickerOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Add DM Contact"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+        >
+          <div className="flex max-h-[85vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-[#232634] bg-[#12141C] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#232634] px-5 py-4">
+              <div>
+                <h3 className="text-sm font-bold text-[#F8FAFC]">Add Contact to DMs</h3>
+                <p className="text-xs text-[#94A3B8]">
+                  Choose someone from the universe to unlock direct messaging.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPickerOpen(false)}
+                aria-label="Close contact picker"
+                className="flex h-9 w-9 items-center justify-center rounded-lg text-[#94A3B8] hover:bg-[#181B26] hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="border-b border-[#232634] p-4">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search cast member..."
+                  aria-label="Search contacts to add"
+                  className="w-full rounded-xl border border-[#2A2E3F] bg-[#0D0F15] py-2 pl-9 pr-3 text-sm text-[#F8FAFC] placeholder:text-[#64748B] focus:border-indigo-400 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex-1 space-y-1.5 overflow-y-auto p-3">
+              {availableToAdd.length === 0 ? (
+                <p className="p-6 text-center text-xs text-[#94A3B8]">
+                  No remaining characters match your search.
+                </p>
+              ) : (
+                availableToAdd.map((char) => {
+                  const tier = getRelationshipTierInfo(char.relationshipScore);
+                  return (
+                    <button
+                      key={char.id}
+                      type="button"
+                      onClick={() => {
+                        onAddContact(char.id);
+                        setPickerOpen(false);
+                      }}
+                      className="flex w-full items-center justify-between gap-3 rounded-xl border border-transparent p-2.5 text-left hover:border-[#2E3348] hover:bg-[#181B26]"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <AvatarImage src={char.avatar} name={char.name} sizeClass="h-10 w-10" />
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-bold text-[#F8FAFC]">
+                            {tier.emoji} {char.name}
+                          </p>
+                          <p className="truncate text-[11px] text-[#94A3B8]">
+                            {char.handle} · {getDynamicEmoji(char.specialDynamic)}{' '}
+                            {char.specialDynamic}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="rounded-lg border border-[#2E3348] bg-[#12141C] px-2.5 py-1 text-[11px] font-bold text-indigo-400 shrink-0">
+                        + Add
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

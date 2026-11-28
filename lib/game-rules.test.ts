@@ -1,0 +1,275 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  advanceQuestProgress,
+  calculateRealisticFollowerGain,
+  clampRelationship,
+  formatCompactNumber,
+  getDynamicEmoji,
+  getRelationshipTierInfo,
+  getTargetCommentCount,
+  isSafeImageUrl,
+  parseActivitySegments,
+  pickNpcForAutonomousDm,
+} from './game-rules';
+import { HP_CHARACTERS, HP_INITIAL_POSTS, HP_INITIAL_STORIES } from './data/hp-story';
+import { PREBUILT_UNIVERSES } from './data/universes';
+import { CURATED_SCENE_PINS, pickBestCuratedScene } from './server/pinterest-photos';
+import type { StoryAct } from './types';
+
+test('relationship thresholds, emojis, and points remaining calculate accurately', () => {
+  const nemesis = getRelationshipTierInfo(-100);
+  assert.equal(nemesis.tierLabel, 'Arch-Nemesis');
+  assert.equal(nemesis.emoji, '💀');
+  assert.equal(nemesis.nextTierLabel, 'Rival');
+  assert.equal(nemesis.pointsToNextTier, 41);
+
+  const rival = getRelationshipTierInfo(-59);
+  assert.equal(rival.tierLabel, 'Rival');
+  assert.equal(rival.emoji, '⚔️');
+  assert.equal(rival.nextTierLabel, 'Acquaintance');
+  assert.equal(rival.pointsToNextTier, 40);
+
+  const acquaintance = getRelationshipTierInfo(0);
+  assert.equal(acquaintance.tierLabel, 'Acquaintance');
+  assert.equal(acquaintance.emoji, '👋');
+  assert.equal(acquaintance.nextTierLabel, 'Ally');
+  assert.equal(acquaintance.pointsToNextTier, 20);
+
+  const ally = getRelationshipTierInfo(20);
+  assert.equal(ally.tierLabel, 'Ally');
+  assert.equal(ally.emoji, '🤝');
+  assert.equal(ally.nextTierLabel, 'Bestie');
+  assert.equal(ally.pointsToNextTier, 35);
+
+  const bestie = getRelationshipTierInfo(55);
+  assert.equal(bestie.tierLabel, 'Bestie');
+  assert.equal(bestie.emoji, '✨');
+  assert.equal(bestie.nextTierLabel, 'Crush / Partner');
+  assert.equal(bestie.pointsToNextTier, 30);
+
+  const partner = getRelationshipTierInfo(85);
+  assert.equal(partner.tierLabel, 'Crush / Partner');
+  assert.equal(partner.emoji, '❤️‍🔥');
+  assert.equal(partner.nextTierLabel, null);
+  assert.equal(partner.pointsToNextTier, 0);
+
+  assert.equal(getDynamicEmoji('Enemies'), '🔥');
+  assert.equal(getDynamicEmoji('Mentor'), '🦉');
+  assert.equal(clampRelationship(140), 100);
+  assert.equal(clampRelationship(-250), -100);
+});
+
+test('DM intensity weighting prioritizes high-frequency non-news unblocked NPCs', () => {
+  const sample = [
+    { id: 'news', isNewsAccount: true, dmFrequency: 'high' as const },
+    { id: 'blocked-npc', isNewsAccount: false, isBlocked: true, dmFrequency: 'high' as const },
+    { id: 'low-npc', isNewsAccount: false, dmFrequency: 'low' as const },
+    { id: 'high-npc', isNewsAccount: false, dmFrequency: 'high' as const },
+  ];
+  // Total weight = 1 + 6 = 7 (news & blocked excluded)
+  const picked = pickNpcForAutonomousDm(sample, 0.5);
+  assert.equal(picked?.id, 'high-npc');
+
+  const lowPicked = pickNpcForAutonomousDm(sample, 0.01);
+  assert.equal(lowPicked?.id, 'low-npc');
+});
+
+test('follower gain remains strictly realistic within 85 to 1850', () => {
+  const lowGain = calculateRealisticFollowerGain({
+    currentFollowers: 100,
+    isScandal: false,
+    engagementQuality: 0,
+    seed: 0,
+  });
+  assert.ok(lowGain >= 85 && lowGain <= 1850);
+
+  const highScandalGain = calculateRealisticFollowerGain({
+    currentFollowers: 2500000,
+    isScandal: true,
+    engagementQuality: 1,
+    seed: 1,
+  });
+  assert.ok(highScandalGain >= 85 && highScandalGain <= 1850);
+  assert.equal(highScandalGain, 1850);
+});
+
+test('comment swarm counts scale by follower count, scandal level, and 50%+ school news ratio', () => {
+  assert.equal(getTargetCommentCount(800, false), 5);
+  assert.equal(getTargetCommentCount(10000, false), 6);
+  assert.equal(getTargetCommentCount(40000, false), 8);
+  assert.equal(getTargetCommentCount(120000, false), 10);
+  assert.equal(getTargetCommentCount(12000, true), 8);
+  assert.equal(getTargetCommentCount(90000, true), 12);
+  // 72 students -> school newspaper post triggers >= 38 replies (> 50%)
+  assert.ok(getTargetCommentCount(132000, true, true, 72) >= 36);
+});
+
+test('4-quest milestones unlock next act sequentially up to story completion', () => {
+  const sampleActs: StoryAct[] = [
+    {
+      actNumber: 1,
+      title: 'Act 1',
+      chapterGroup: 'Book I',
+      summary: 'Arrival',
+      quests: [
+        { id: 'q1', label: 'Post once', type: 'post', targetCount: 1, currentCount: 0, completed: false },
+        { id: 'q2', label: 'Reply once', type: 'reply', targetCount: 1, currentCount: 0, completed: false },
+        { id: 'q3', label: 'Send DM', type: 'dm', targetCount: 1, currentCount: 0, completed: false },
+        { id: 'q4', label: 'Run Activity', type: 'activity', targetCount: 1, currentCount: 0, completed: false },
+      ],
+    },
+    {
+      actNumber: 2,
+      title: 'Act 2',
+      chapterGroup: 'Book I',
+      summary: 'Aftermath',
+      quests: [
+        { id: 'q5', label: 'Share Story', type: 'story', targetCount: 1, currentCount: 0, completed: false },
+        { id: 'q6', label: 'Like post', type: 'like', targetCount: 1, currentCount: 0, completed: false },
+        { id: 'q7', label: 'Post update', type: 'post', targetCount: 1, currentCount: 0, completed: false },
+        { id: 'q8', label: 'DM ally', type: 'dm', targetCount: 1, currentCount: 0, completed: false },
+      ],
+    },
+  ];
+
+  let res = advanceQuestProgress(sampleActs, 1, 'post');
+  assert.equal(res.currentActNumber, 1);
+  assert.equal(res.actUnlocked, false);
+
+  res = advanceQuestProgress(res.acts, res.currentActNumber, 'reply');
+  res = advanceQuestProgress(res.acts, res.currentActNumber, 'dm');
+  res = advanceQuestProgress(res.acts, res.currentActNumber, 'activity');
+
+  assert.equal(res.actUnlocked, true);
+  assert.equal(res.currentActNumber, 2);
+  assert.equal(res.storyCompleted, false);
+
+  res = advanceQuestProgress(res.acts, res.currentActNumber, 'story');
+  res = advanceQuestProgress(res.acts, res.currentActNumber, 'like');
+  res = advanceQuestProgress(res.acts, res.currentActNumber, 'post');
+  res = advanceQuestProgress(res.acts, res.currentActNumber, 'dm');
+  assert.equal(res.storyCompleted, true);
+});
+
+test('activity segment parser separates narration and dialogue cleanly', () => {
+  const parsed = parseActivitySegments([
+    { type: 'narration', text: 'Rain hits the stone battlements.' },
+    { type: 'dialogue', speakerName: 'Remus Lupin', text: 'Where did you learn that cadence?' },
+    { type: 'narration', text: '   ' },
+  ]);
+  assert.equal(parsed.length, 2);
+  assert.equal(parsed[0].type, 'narration');
+  assert.equal(parsed[1].type, 'dialogue');
+  assert.equal(parsed[1].speakerName, 'Remus Lupin');
+});
+
+test('image URL validator rejects unsafe protocols and allows valid paths', () => {
+  assert.equal(isSafeImageUrl('/images/portrait_protagonist.jpg'), true);
+  assert.equal(isSafeImageUrl('https://example.com/photo.jpg'), true);
+  assert.equal(isSafeImageUrl('data:image/png;base64,AAA'), true);
+  assert.equal(isSafeImageUrl('javascript:alert(1)'), false);
+  assert.equal(isSafeImageUrl(''), false);
+  assert.equal(formatCompactNumber(14250), '14.3K');
+});
+
+test('Hogwarts platform enforces 70+ students-only cast and 50%+ replies on school newspapers', () => {
+  const students = HP_CHARACTERS.filter((c) => !c.isNewsAccount);
+  const papers = HP_CHARACTERS.filter((c) => c.isNewsAccount);
+
+  assert.ok(students.length >= 70, `Expected at least 70 students, got ${students.length}`);
+  assert.equal(papers.length, 2);
+
+  const bannedNonStudents = [
+    'Remus Lupin',
+    'Evelyn Vance',
+    'Albus Dumbledore',
+    'Sirius Black',
+    'Gellert Grindelwald',
+    'Cassian Vane',
+    'Lord Voldemort',
+    'Arthur Vance',
+    'Oliver Wood',
+  ];
+  for (const name of bannedNonStudents) {
+    assert.equal(
+      HP_CHARACTERS.some((c) => c.name === name),
+      false,
+      `Non-student ${name} should not have a platform account`,
+    );
+  }
+
+  const newsPosts = HP_INITIAL_POSTS.filter((p) =>
+    papers.some((paper) => paper.id === p.authorId),
+  );
+  assert.ok(newsPosts.length >= 2);
+  for (const np of newsPosts) {
+    assert.ok(
+      np.comments.length >= Math.ceil(students.length / 2),
+      `School newspaper post ${np.id} should have at least half the student cast replying (${np.comments.length} < ${Math.ceil(students.length / 2)})`,
+    );
+  }
+});
+
+test('NPC feed posts contain zero photos while stories and presets use matching Pinterest photos', () => {
+  for (const post of HP_INITIAL_POSTS) {
+    assert.equal(post.image, undefined, `NPC post ${post.id} must be text-only (photos only in stories)`);
+  }
+  for (const story of HP_INITIAL_STORIES) {
+    assert.ok(story.image.startsWith('https://i.pinimg.com/'), `HP story ${story.id} should use Pinterest image`);
+  }
+  for (const uni of PREBUILT_UNIVERSES) {
+    for (const post of uni.initialPosts) {
+      assert.equal(post.image, undefined, `Universe ${uni.id} NPC post ${post.id} must be text-only`);
+    }
+    for (const preset of uni.storyPresets) {
+      assert.ok(
+        preset.image.startsWith('https://i.pinimg.com/'),
+        `Universe ${uni.id} preset "${preset.label}" should use Pinterest image`,
+      );
+    }
+    for (const story of uni.initialStories) {
+      assert.ok(
+        story.image.startsWith('https://i.pinimg.com/'),
+        `Universe ${uni.id} story ${story.id} should use Pinterest image`,
+      );
+    }
+  }
+});
+
+test('curated Pinterest scene matcher strictly aligns with caption text and active universe', () => {
+  const hpPotions = pickBestCuratedScene(
+    'cauldron potions bottles',
+    'Harry Potter Universe',
+    'Late brewing in Potions dungeon before Snape inspects.',
+  );
+  const hpQuidditch = pickBestCuratedScene(
+    'quidditch morning drills',
+    'Harry Potter Universe',
+    '6am broom drills on the misty pitch.',
+  );
+  const twilightBeach = pickBestCuratedScene(
+    'driftwood foggy coast',
+    'Twilight Universe',
+    'Bonfire weather down at La Push beach.',
+  );
+  const esportsArena = pickBestCuratedScene(
+    'lan major crowd stage',
+    'Esports & Stream Hype',
+    'Crowd mics at Berlin arena tonight.',
+  );
+
+  assert.notEqual(hpPotions, hpQuidditch);
+  assert.ok(
+    CURATED_SCENE_PINS.some((p) => p.universe === 'harry-potter' && p.url === hpPotions),
+  );
+  assert.ok(
+    CURATED_SCENE_PINS.some((p) => p.universe === 'harry-potter' && p.url === hpQuidditch),
+  );
+  assert.ok(
+    CURATED_SCENE_PINS.some((p) => p.universe === 'twilight' && p.url === twilightBeach),
+  );
+  assert.ok(
+    CURATED_SCENE_PINS.some((p) => p.universe === 'esports' && p.url === esportsArena),
+  );
+});

@@ -1,0 +1,292 @@
+import type {
+  ActivitySegment,
+  DMFrequency,
+  QuestActionType,
+  RelationshipTierInfo,
+  StoryAct,
+} from './types';
+
+export const RELATIONSHIP_TIERS = [
+  { min: -100, label: 'Arch-Nemesis', emoji: '💀' },
+  { min: -59, label: 'Rival', emoji: '⚔️' },
+  { min: -19, label: 'Acquaintance', emoji: '👋' },
+  { min: 20, label: 'Ally', emoji: '🤝' },
+  { min: 55, label: 'Bestie', emoji: '✨' },
+  { min: 85, label: 'Crush / Partner', emoji: '❤️‍🔥' },
+] as const;
+
+export const SPECIAL_DYNAMICS = [
+  'Enemies',
+  'Rivals',
+  'Friends',
+  'Best Friends',
+  'Lovers',
+  'Secret Crush',
+  'Exes',
+  'Frenemies',
+  'Mentor',
+] as const;
+
+export const DYNAMIC_EMOJIS: Record<string, string> = {
+  Enemies: '🔥',
+  Rivals: '⚡',
+  Friends: '💫',
+  'Best Friends': '🫶',
+  Lovers: '💘',
+  'Secret Crush': '🤫',
+  Exes: '💔',
+  Frenemies: '🎭',
+  Mentor: '🦉',
+  Acquaintance: '👋',
+  Self: '⭐',
+};
+
+export function getDynamicEmoji(dynamic: string): string {
+  return DYNAMIC_EMOJIS[dynamic] ?? '✦';
+}
+
+export const DM_INTENSITY_OPTIONS: Array<{
+  value: DMFrequency;
+  label: string;
+  description: string;
+  weight: number;
+}> = [
+  { value: 'low', label: 'Low · Rare', description: 'Messages only during major turns', weight: 1 },
+  { value: 'medium', label: 'Medium · Natural', description: 'Checks in naturally across days', weight: 3 },
+  { value: 'high', label: 'High · Frequent', description: 'Frequently slides into your DMs', weight: 6 },
+];
+
+export function pickNpcForAutonomousDm<
+  T extends { id: string; isNewsAccount: boolean; isBlocked?: boolean; dmFrequency?: DMFrequency },
+>(characters: T[], seed = Math.random()): T | null {
+  const pool = characters.filter((c) => !c.isNewsAccount && !c.isBlocked);
+  if (pool.length === 0) return null;
+
+  const weighted: Array<{ item: T; weight: number }> = pool.map((item) => {
+    const freq = item.dmFrequency ?? 'medium';
+    const weight = freq === 'high' ? 6 : freq === 'low' ? 1 : 3;
+    return { item, weight };
+  });
+
+  const total = weighted.reduce((sum, w) => sum + w.weight, 0);
+  let target = Math.max(0, Math.min(0.999999, seed)) * total;
+  for (const entry of weighted) {
+    target -= entry.weight;
+    if (target <= 0) return entry.item;
+  }
+  return weighted[weighted.length - 1].item;
+}
+
+export function clampRelationship(score: number): number {
+  if (!Number.isFinite(score)) return 0;
+  return Math.max(-100, Math.min(100, Math.round(score)));
+}
+
+export function getRelationshipTierInfo(rawScore: number): RelationshipTierInfo {
+  const score = clampRelationship(rawScore);
+
+  let currentIndex = 0;
+  for (let i = 0; i < RELATIONSHIP_TIERS.length; i++) {
+    if (score >= RELATIONSHIP_TIERS[i].min) {
+      currentIndex = i;
+    }
+  }
+
+  const current = RELATIONSHIP_TIERS[currentIndex];
+  const next = RELATIONSHIP_TIERS[currentIndex + 1] ?? null;
+
+  const pointsToNextTier = next ? Math.max(0, next.min - score) : 0;
+  const bandStart = current.min;
+  const bandEnd = next ? next.min : 100;
+  const bandSpan = Math.max(1, bandEnd - bandStart);
+  const progressPercent = next
+    ? Math.max(0, Math.min(100, Math.round(((score - bandStart) / bandSpan) * 100)))
+    : 100;
+
+  return {
+    score,
+    tierLabel: current.label,
+    emoji: current.emoji,
+    tierThreshold: current.min,
+    nextTierLabel: next ? next.label : null,
+    nextEmoji: next ? next.emoji : null,
+    nextThreshold: next ? next.min : null,
+    pointsToNextTier,
+    progressPercent,
+  };
+}
+
+/**
+ * Keeps follower gains strictly realistic (+85 to +1,850 per post/leak).
+ * Never produces unrealistic +8,000+ jumps.
+ */
+export function calculateRealisticFollowerGain(params: {
+  currentFollowers: number;
+  isScandal?: boolean;
+  engagementQuality?: number; // 0 to 1
+  seed?: number;
+}): number {
+  const { currentFollowers, isScandal = false, engagementQuality = 0.5, seed = 0.5 } = params;
+  const normalizedQuality = Math.max(0, Math.min(1, engagementQuality));
+  const normalizedSeed = Math.max(0, Math.min(1, seed));
+
+  const scaleFactor = Math.min(1, Math.log10(Math.max(100, currentFollowers)) / 6);
+  const baseMin = isScandal ? 240 : 85;
+  const baseMax = isScandal ? 1850 : 980;
+
+  const weighted =
+    baseMin +
+    (baseMax - baseMin) * (0.45 * normalizedQuality + 0.35 * scaleFactor + 0.2 * normalizedSeed);
+
+  return Math.max(85, Math.min(1850, Math.round(weighted)));
+}
+
+/**
+ * Scales comment swarm count by author follower count, scandal level, and school newspaper size.
+ * Anonymous School Newspaper posts trigger at least half the active cast (36+ comments when 70+ NPCs exist).
+ */
+export function getTargetCommentCount(
+  authorFollowers: number,
+  isScandal: boolean,
+  isNewsPost = false,
+  activeCastCount = 0,
+): number {
+  if (isNewsPost && activeCastCount > 0) {
+    return Math.max(12, Math.ceil(activeCastCount * 0.52));
+  }
+  if (isScandal) {
+    if (activeCastCount >= 40) return Math.max(24, Math.ceil(activeCastCount * 0.4));
+    return authorFollowers >= 50000 ? 12 : 8;
+  }
+  if (authorFollowers >= 100000) return 10;
+  if (authorFollowers >= 25000) return 8;
+  if (authorFollowers >= 5000) return 6;
+  return 5;
+}
+
+export function advanceQuestProgress(
+  acts: StoryAct[],
+  currentActNumber: number,
+  actionType: QuestActionType,
+): {
+  acts: StoryAct[];
+  currentActNumber: number;
+  actUnlocked: boolean;
+  storyCompleted: boolean;
+} {
+  const actIndex = acts.findIndex((a) => a.actNumber === currentActNumber);
+  if (actIndex === -1) {
+    return {
+      acts,
+      currentActNumber,
+      actUnlocked: false,
+      storyCompleted: false,
+    };
+  }
+
+  let updatedAny = false;
+  const nextActs = acts.map((act, idx) => {
+    if (idx !== actIndex) return act;
+    const nextQuests = act.quests.map((q) => {
+      if (!q.completed && q.type === actionType && !updatedAny) {
+        updatedAny = true;
+        const nextCount = Math.min(q.targetCount, q.currentCount + 1);
+        return {
+          ...q,
+          currentCount: nextCount,
+          completed: nextCount >= q.targetCount,
+        };
+      }
+      return q;
+    });
+
+    if (!updatedAny) {
+      return act;
+    }
+
+    return {
+      ...act,
+      quests: nextQuests,
+    };
+  });
+
+  const activeAct = nextActs[actIndex];
+  const allCompleted = activeAct.quests.every((q) => q.completed);
+
+  if (allCompleted) {
+    const maxAct = nextActs.reduce((max, a) => Math.max(max, a.actNumber), 1);
+    if (currentActNumber >= maxAct) {
+      return {
+        acts: nextActs,
+        currentActNumber,
+        actUnlocked: false,
+        storyCompleted: true,
+      };
+    }
+    return {
+      acts: nextActs,
+      currentActNumber: currentActNumber + 1,
+      actUnlocked: true,
+      storyCompleted: false,
+    };
+  }
+
+  return {
+    acts: nextActs,
+    currentActNumber,
+    actUnlocked: false,
+    storyCompleted: false,
+  };
+}
+
+export function parseActivitySegments(raw: unknown): ActivitySegment[] {
+  if (!Array.isArray(raw)) return [];
+  const result: ActivitySegment[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const record = item as Record<string, unknown>;
+    const text = typeof record.text === 'string' ? record.text.trim() : '';
+    if (!text) continue;
+    const type = record.type === 'dialogue' ? 'dialogue' : 'narration';
+    const speakerName =
+      typeof record.speakerName === 'string' && record.speakerName.trim()
+        ? record.speakerName.trim()
+        : undefined;
+    const speakerId =
+      typeof record.speakerId === 'string' && record.speakerId.trim()
+        ? record.speakerId.trim()
+        : undefined;
+    result.push({
+      type,
+      speakerName,
+      speakerId,
+      text,
+    });
+  }
+  return result;
+}
+
+export function formatCompactNumber(num: number): string {
+  if (!Number.isFinite(num)) return '0';
+  const abs = Math.abs(num);
+  if (abs >= 1_000_000) {
+    return `${(num / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+  }
+  if (abs >= 1_000) {
+    return `${(num / 1_000).toFixed(1).replace(/\.0$/, '')}K`;
+  }
+  return num.toLocaleString('en-US');
+}
+
+export function isSafeImageUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('/')) return true;
+  if (trimmed.startsWith('data:image/')) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}

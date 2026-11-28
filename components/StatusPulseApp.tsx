@@ -1,0 +1,1727 @@
+'use client';
+
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  CheckCircle2,
+  Circle,
+  TrendingUp,
+  Users,
+  Zap,
+} from 'lucide-react';
+import type {
+  ActivityDraft,
+  AppNotification,
+  Character,
+  CompletedActivity,
+  FeedPost,
+  GameMode,
+  GameState,
+  NotificationToast,
+  QuestActionType,
+  UniverseConfig,
+} from '@/lib/types';
+import { PREBUILT_UNIVERSES, createInitialGameState } from '@/lib/data/universes';
+import {
+  advanceQuestProgress,
+  calculateRealisticFollowerGain,
+  clampRelationship,
+  formatCompactNumber,
+  getDynamicEmoji,
+  getRelationshipTierInfo,
+} from '@/lib/game-rules';
+import AvatarImage from './AvatarImage';
+import TopNav, { type ActiveTab } from './TopNav';
+import StoriesBar from './StoriesBar';
+import StoryViewerModal from './StoryViewerModal';
+import ShareStoryModal from './ShareStoryModal';
+import FeedComposer from './FeedComposer';
+import FeedPostCard from './FeedPostCard';
+import AccountModal from './AccountModal';
+import DMsView from './DMsView';
+import ActivitiesHistoryView from './ActivitiesHistoryView';
+import NotificationsView from './NotificationsView';
+import StoryArcView from './StoryArcView';
+import CastManager from './CastManager';
+import CharacterCreatorModal from './CharacterCreatorModal';
+import CreateUniverseModal from './CreateUniverseModal';
+import StartScreen from './StartScreen';
+
+const STORAGE_KEY_RUN = 'status_pulse_saved_run_v1';
+const STORAGE_KEY_UNIVERSES = 'status_pulse_custom_universes_v1';
+
+function migrateSavedRun(raw: GameState): GameState {
+  return {
+    ...raw,
+    player: {
+      ...raw.player,
+      dmFrequency: raw.player.dmFrequency ?? 'medium',
+    },
+    characters: (raw.characters ?? []).map((c) => ({
+      ...c,
+      dmFrequency: c.dmFrequency ?? (c.isNewsAccount ? 'low' : 'medium'),
+      isBlocked: Boolean(c.isBlocked),
+    })),
+    dmThreads: Array.isArray(raw.dmThreads) ? raw.dmThreads : [],
+    activityHistory: Array.isArray(raw.activityHistory) ? raw.activityHistory : [],
+    notifications: Array.isArray(raw.notifications) ? raw.notifications : [],
+  };
+}
+
+export default function StatusPulseApp() {
+  const [hydrated, setHydrated] = useState(false);
+  const [savedRun, setSavedRun] = useState<GameState | null>(null);
+  const [customUniverses, setCustomUniverses] = useState<UniverseConfig[]>([]);
+  const [gameState, setGameState] = useState<GameState | null>(null);
+
+  const [activeTab, setActiveTab] = useState<ActiveTab>('feed');
+  const [selectedDmCharId, setSelectedDmCharId] = useState<string | null>(null);
+  const [accountModalId, setAccountModalId] = useState<string | null>(null);
+  const [activeStoryId, setActiveStoryId] = useState<string | null>(null);
+  const [shareStoryOpen, setShareStoryOpen] = useState(false);
+  const [charCreatorOpen, setCharCreatorOpen] = useState(false);
+  const [createUniverseOpen, setCreateUniverseOpen] = useState(false);
+  const [isAdvancingDay, setIsAdvancingDay] = useState(false);
+  const [isPulsingLive, setIsPulsingLive] = useState(false);
+  const [toasts, setToasts] = useState<NotificationToast[]>([]);
+
+  const pushToast = (
+    title: string,
+    detail: string,
+    tone: NotificationToast['tone'] = 'neutral',
+  ) => {
+    const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setToasts((prev) => [...prev.slice(-2), { id, title, detail, tone }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4500);
+  };
+
+  // Load saved state & ?autostart=1 on mount
+  useEffect(() => {
+    let loadedRun: GameState | null = null;
+    let loadedCustom: UniverseConfig[] = [];
+    try {
+      const rawCustom = localStorage.getItem(STORAGE_KEY_UNIVERSES);
+      if (rawCustom) {
+        const parsed = JSON.parse(rawCustom);
+        if (Array.isArray(parsed)) loadedCustom = parsed;
+      }
+      const rawRun = localStorage.getItem(STORAGE_KEY_RUN);
+      if (rawRun) {
+        const parsedRun = JSON.parse(rawRun) as GameState;
+        if (parsedRun && parsedRun.player && Array.isArray(parsedRun.characters)) {
+          loadedRun = migrateSavedRun(parsedRun);
+        }
+      }
+    } catch {
+      // Ignore corrupt localStorage entries gracefully
+    }
+
+    const autostart = new URLSearchParams(window.location.search).get('autostart') === '1';
+
+    queueMicrotask(() => {
+      setCustomUniverses(loadedCustom);
+      setSavedRun(loadedRun);
+      if (autostart) {
+        if (loadedRun) {
+          setGameState(loadedRun);
+        } else {
+          setGameState(
+            createInitialGameState({
+              universe: PREBUILT_UNIVERSES[0],
+              gameMode: 'goal',
+              existingCustomUniverses: loadedCustom,
+            }),
+          );
+        }
+      }
+      setHydrated(true);
+    });
+  }, []);
+
+  // Automatically save every gameState update to localStorage
+  useEffect(() => {
+    if (!hydrated || !gameState) return;
+    try {
+      const updated = { ...gameState, updatedAt: new Date().toISOString() };
+      localStorage.setItem(STORAGE_KEY_RUN, JSON.stringify(updated));
+    } catch {
+      // Ignore quota errors
+    }
+  }, [gameState, hydrated]);
+
+  const allUniverses = useMemo(
+    () => [
+      ...PREBUILT_UNIVERSES,
+      ...customUniverses.filter((cu) => !PREBUILT_UNIVERSES.some((pu) => pu.id === cu.id)),
+    ],
+    [customUniverses],
+  );
+
+  const activeUniverse = useMemo(
+    () =>
+      allUniverses.find((u) => u.id === gameState?.activeUniverseId) ??
+      gameState?.universes.find((u) => u.id === gameState?.activeUniverseId) ??
+      PREBUILT_UNIVERSES[0],
+    [allUniverses, gameState],
+  );
+
+  const makeNotification = (
+    params: Omit<AppNotification, 'id' | 'read' | 'timestamp'>,
+  ): AppNotification => ({
+    ...params,
+    id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    timestamp: 'Just now',
+    read: false,
+  });
+
+  const applyQuestAction = (state: GameState, action: QuestActionType): GameState => {
+    if (state.gameMode !== 'goal' || state.storyCompleted) return state;
+    const res = advanceQuestProgress(state.acts, state.currentActNumber, action);
+    let notifications = state.notifications;
+
+    if (res.actUnlocked) {
+      const nextAct = res.acts.find((a) => a.actNumber === res.currentActNumber);
+      const actTitle = nextAct ? nextAct.title : 'New chapter available in Story Arc.';
+      pushToast(`Act ${res.currentActNumber} Unlocked`, actTitle, 'positive');
+      notifications = [
+        makeNotification({
+          category: 'act',
+          title: `Act ${res.currentActNumber} Unlocked`,
+          body: actTitle,
+          dayNumber: state.dayNumber,
+        }),
+        ...notifications,
+      ];
+    } else if (res.storyCompleted && !state.storyCompleted) {
+      pushToast(
+        'Story Resolution Unlocked',
+        'You completed all Acts! Open Story Arc to view the Resolution.',
+        'positive',
+      );
+      notifications = [
+        makeNotification({
+          category: 'act',
+          title: 'Story Resolution Unlocked',
+          body: 'You completed every Act in Goal Mode. Open Story Arc to view your ending.',
+          dayNumber: state.dayNumber,
+        }),
+        ...notifications,
+      ];
+    }
+
+    return {
+      ...state,
+      acts: res.acts,
+      currentActNumber: res.currentActNumber,
+      storyCompleted: res.storyCompleted,
+      notifications,
+    };
+  };
+
+  const handleStartNewGame = (params: {
+    universe: UniverseConfig;
+    gameMode: GameMode;
+    playerName: string;
+    playerHandle: string;
+    playerBio: string;
+    playerAvatar: string;
+  }) => {
+    const fresh = createInitialGameState({
+      ...params,
+      existingCustomUniverses: customUniverses,
+    });
+    setGameState(fresh);
+    setSelectedDmCharId(null);
+    setActiveTab('feed');
+  };
+
+  const handleCreateUniverse = (universe: UniverseConfig) => {
+    const nextCustom = [...customUniverses, universe];
+    setCustomUniverses(nextCustom);
+    try {
+      localStorage.setItem(STORAGE_KEY_UNIVERSES, JSON.stringify(nextCustom));
+    } catch {
+      // Ignore quota errors
+    }
+    if (gameState) {
+      setGameState((prev) =>
+        prev ? { ...prev, universes: [...prev.universes, universe] } : prev,
+      );
+    }
+    pushToast('Universe Created', `${universe.name} is ready to play.`, 'positive');
+  };
+
+  // Publish Feed Post -> calls /api/ai/post-reactions
+  const handlePublishPost = async (content: string, image?: string) => {
+    if (!gameState) return;
+    const currentAct = gameState.acts.find((a) => a.actNumber === gameState.currentActNumber);
+    const res = await fetch('/api/ai/post-reactions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        universeName: activeUniverse.name,
+        universeSetting: activeUniverse.setting,
+        player: gameState.player,
+        postContent: content,
+        hasImage: Boolean(image),
+        characters: gameState.characters,
+        dayNumber: gameState.dayNumber,
+        currentActTitle:
+          gameState.gameMode === 'goal' && currentAct
+            ? `Act ${currentAct.actNumber}: ${currentAct.title}`
+            : undefined,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || 'Could not reach the AI engine.');
+    }
+
+    const followerDelta =
+      typeof data.followerDelta === 'number'
+        ? Math.max(85, Math.min(1850, data.followerDelta))
+        : calculateRealisticFollowerGain({
+            currentFollowers: gameState.player.followers,
+            isScandal: false,
+            engagementQuality: 0.65,
+          });
+
+    const newPost: FeedPost = {
+      id: `post-${Date.now()}`,
+      authorId: gameState.player.id,
+      content,
+      image,
+      timestamp: 'Just now',
+      dayNumber: gameState.dayNumber,
+      likes: Math.floor(45 + followerDelta * 0.25),
+      isLikedByPlayer: false,
+      comments: data.comments ?? [],
+      followerDelta,
+    };
+
+    const extraLeakPost: FeedPost | null = data.newsLeak
+      ? {
+          id: `leak-${Date.now()}`,
+          authorId: data.newsLeak.authorId,
+          content: data.newsLeak.content,
+          isLeak: true,
+          leakHeadline: data.newsLeak.headline,
+          timestamp: 'Just now',
+          dayNumber: gameState.dayNumber,
+          likes: Math.floor(240 + Math.random() * 600),
+          isLikedByPlayer: false,
+          comments: data.newsLeak.comments ?? [],
+        }
+      : null;
+
+    setGameState((prev) => {
+      if (!prev) return prev;
+      const nextPosts = extraLeakPost
+        ? [extraLeakPost, newPost, ...prev.posts]
+        : [newPost, ...prev.posts];
+
+      const newNotifs: AppNotification[] = [];
+      if (newPost.comments.length > 0) {
+        newNotifs.push(
+          makeNotification({
+            category: 'reply',
+            title: `${newPost.comments.length} new replies on your post`,
+            body: `"${newPost.comments[0].text}"`,
+            dayNumber: prev.dayNumber,
+            relatedCharacterId: newPost.comments[0].authorId,
+            relatedPostId: newPost.id,
+          }),
+        );
+      }
+      if (extraLeakPost) {
+        newNotifs.push(
+          makeNotification({
+            category: 'leak',
+            title: extraLeakPost.leakHeadline || 'Anonymous Wire Picked Up Your Post',
+            body: extraLeakPost.content.slice(0, 140),
+            dayNumber: prev.dayNumber,
+            relatedCharacterId: extraLeakPost.authorId,
+            relatedPostId: extraLeakPost.id,
+          }),
+        );
+      }
+
+      const proactiveDmSender =
+        data.proactiveDm?.characterId && data.proactiveDm?.text
+          ? prev.characters.find(
+              (c) => c.id === data.proactiveDm.characterId && !c.isBlocked && !c.isNewsAccount,
+            )
+          : undefined;
+
+      let nextThreads = prev.dmThreads;
+      if (proactiveDmSender) {
+        const dmMsg = {
+          id: `post-dm-${Date.now()}-${proactiveDmSender.id}`,
+          senderId: proactiveDmSender.id,
+          text: data.proactiveDm.text,
+          timestamp: 'Just now',
+          isFromPlayer: false,
+        };
+        const hasThread = nextThreads.some((t) => t.characterId === proactiveDmSender.id);
+        nextThreads = hasThread
+          ? nextThreads.map((t) =>
+              t.characterId === proactiveDmSender.id
+                ? { ...t, unreadCount: t.unreadCount + 1, messages: [...t.messages, dmMsg] }
+                : t,
+            )
+          : [{ characterId: proactiveDmSender.id, unreadCount: 1, messages: [dmMsg] }, ...nextThreads];
+
+        newNotifs.push(
+          makeNotification({
+            category: 'dm',
+            title: `New DM from ${proactiveDmSender.name}`,
+            body: data.proactiveDm.text,
+            dayNumber: prev.dayNumber,
+            relatedCharacterId: proactiveDmSender.id,
+          }),
+        );
+      }
+
+      const updatedState: GameState = {
+        ...prev,
+        player: {
+          ...prev.player,
+          followers: prev.player.followers + followerDelta,
+          reputation: Math.max(0, Math.min(100, prev.player.reputation + (data.repDelta || 1))),
+        },
+        posts: nextPosts,
+        dmThreads: nextThreads,
+        notifications: [...newNotifs, ...prev.notifications].slice(0, 60),
+      };
+      return applyQuestAction(updatedState, 'post');
+    });
+
+    if (data.proactiveDm?.characterId && data.proactiveDm?.text) {
+      const sender = gameState.characters.find(
+        (c) => c.id === data.proactiveDm.characterId && !c.isBlocked && !c.isNewsAccount,
+      );
+      if (sender) {
+        pushToast(`New DM from ${sender.name}`, data.proactiveDm.text, 'neutral');
+      }
+    }
+  };
+
+  // Activity Scene Generator -> calls /api/ai/activity
+  const handleGenerateActivity = async (params: {
+    attendeeIds: string[];
+    timeSetting: string;
+    prompt: string;
+    revisionPrompt?: string;
+    previousSummary?: string;
+  }): Promise<ActivityDraft> => {
+    if (!gameState) throw new Error('No active game.');
+    const attendees = gameState.characters.filter((c) => params.attendeeIds.includes(c.id));
+    const newsAccounts = gameState.characters.filter((c) => c.isNewsAccount);
+    const currentAct = gameState.acts.find((a) => a.actNumber === gameState.currentActNumber);
+
+    const res = await fetch('/api/ai/activity', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        universeName: activeUniverse.name,
+        universeSetting: activeUniverse.setting,
+        player: gameState.player,
+        attendees,
+        newsAccounts,
+        timeSetting: params.timeSetting,
+        prompt: params.prompt,
+        revisionPrompt: params.revisionPrompt,
+        previousSummary: params.previousSummary,
+        currentActTitle:
+          gameState.gameMode === 'goal' && currentAct
+            ? `Act ${currentAct.actNumber}: ${currentAct.title}`
+            : undefined,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || 'Could not generate activity scene.');
+    }
+
+    const relDeltas: Record<string, number> = {};
+    for (const item of data.relationshipChanges ?? []) {
+      relDeltas[item.characterId] = item.delta;
+    }
+
+    return {
+      id: `act-${Date.now()}`,
+      attendeeIds: params.attendeeIds,
+      timeSetting: params.timeSetting,
+      prompt: params.prompt,
+      segments: data.segments ?? [],
+      summary: data.summary ?? '',
+      repDelta: data.repDelta ?? 3,
+      relationshipDeltas: relDeltas,
+      leakHeadline: data.leakHeadline ?? 'BREAKING: Secret Campus Sighting',
+      leakPostBody: data.leakPostBody ?? data.summary ?? '',
+      leakAuthorId: data.leakAuthorId,
+      leakComments: data.leakComments ?? [],
+    };
+  };
+
+  // Finalizing Activity updates Reputation & Relationships, records Activity History, and leaks ONLY through Anonymous News Accounts
+  const handleFinalizeActivity = (draft: ActivityDraft) => {
+    setGameState((prev) => {
+      if (!prev) return prev;
+      const newsAccounts = prev.characters.filter((c) => c.isNewsAccount);
+      const leakAuthor =
+        prev.characters.find((c) => c.id === draft.leakAuthorId) ??
+        newsAccounts[0] ??
+        prev.characters[0];
+
+      const leakFollowerGain = calculateRealisticFollowerGain({
+        currentFollowers: prev.player.followers,
+        isScandal: true,
+        engagementQuality: 0.78,
+      });
+
+      const leakPost: FeedPost = {
+        id: `leak-act-${Date.now()}`,
+        authorId: leakAuthor.id,
+        isLeak: true,
+        leakHeadline: draft.leakHeadline,
+        content: draft.leakPostBody,
+        leakSourceActivityId: draft.id,
+        timestamp: 'Just now',
+        dayNumber: prev.dayNumber,
+        likes: Math.floor(420 + Math.random() * 900),
+        isLikedByPlayer: false,
+        followerDelta: leakFollowerGain,
+        comments: draft.leakComments ?? [],
+      };
+
+      const historyEntry: CompletedActivity = {
+        id: draft.id,
+        dayNumber: prev.dayNumber,
+        timestamp: 'Just now',
+        attendeeIds: draft.attendeeIds,
+        timeSetting: draft.timeSetting,
+        prompt: draft.prompt,
+        segments: draft.segments,
+        summary: draft.summary,
+        repDelta: draft.repDelta,
+        relationshipDeltas: draft.relationshipDeltas,
+        leakHeadline: draft.leakHeadline,
+        leakAuthorId: leakAuthor.id,
+      };
+
+      const shiftNotifs: AppNotification[] = [];
+      const nextCharacters = prev.characters.map((c) => {
+        const delta = draft.relationshipDeltas[c.id];
+        if (!delta) return c;
+        const nextScore = clampRelationship(c.relationshipScore + delta);
+        shiftNotifs.push(
+          makeNotification({
+            category: 'relationship',
+            title: `${c.name} ${delta > 0 ? `+${delta}` : delta} relationship`,
+            body: `Following "${draft.timeSetting}", your standing with ${c.name} is now ${nextScore}.`,
+            dayNumber: prev.dayNumber,
+            relatedCharacterId: c.id,
+          }),
+        );
+        return {
+          ...c,
+          relationshipScore: nextScore,
+        };
+      });
+
+      const activityNotifs: AppNotification[] = [
+        makeNotification({
+          category: 'leak',
+          title: draft.leakHeadline,
+          body: `${leakAuthor.name} leaked your ${draft.timeSetting} scene to the timeline.`,
+          dayNumber: prev.dayNumber,
+          relatedCharacterId: leakAuthor.id,
+          relatedPostId: leakPost.id,
+        }),
+        makeNotification({
+          category: 'activity',
+          title: `Scene Logged: ${draft.timeSetting}`,
+          body: `Reputation ${draft.repDelta >= 0 ? `+${draft.repDelta}` : draft.repDelta}. Saved to Activities History.`,
+          dayNumber: prev.dayNumber,
+        }),
+        ...shiftNotifs,
+      ];
+
+      const updated: GameState = {
+        ...prev,
+        player: {
+          ...prev.player,
+          followers: prev.player.followers + leakFollowerGain,
+          reputation: Math.max(0, Math.min(100, prev.player.reputation + draft.repDelta)),
+        },
+        characters: nextCharacters,
+        posts: [leakPost, ...prev.posts],
+        activityHistory: [historyEntry, ...prev.activityHistory],
+        notifications: [...activityNotifs, ...prev.notifications].slice(0, 60),
+        completedActivitiesCount: prev.completedActivitiesCount + 1,
+      };
+      return applyQuestAction(updated, 'activity');
+    });
+
+    pushToast(
+      'Activity Finalized',
+      'Reputation & Relationships updated, saved to Activities History, and Anonymous News broke the leak.',
+      'positive',
+    );
+  };
+
+  const handleToggleLike = (postId: string) => {
+    setGameState((prev) => {
+      if (!prev) return prev;
+      let likedNow = false;
+      const posts = prev.posts.map((p) => {
+        if (p.id !== postId) return p;
+        const nextLiked = !p.isLikedByPlayer;
+        if (nextLiked) likedNow = true;
+        return {
+          ...p,
+          isLikedByPlayer: nextLiked,
+          likes: nextLiked ? p.likes + 1 : Math.max(0, p.likes - 1),
+        };
+      });
+      const updated = { ...prev, posts };
+      return likedNow ? applyQuestAction(updated, 'like') : updated;
+    });
+  };
+
+  const handleReplyToPost = (postId: string, text: string, replyToHandle?: string) => {
+    setGameState((prev) => {
+      if (!prev) return prev;
+      const posts = prev.posts.map((p) => {
+        if (p.id !== postId) return p;
+        return {
+          ...p,
+          comments: [
+            ...p.comments,
+            {
+              id: `cmt-player-${Date.now()}`,
+              authorId: prev.player.id,
+              text,
+              timestamp: 'Just now',
+              replyToHandle,
+              likes: 1,
+            },
+          ],
+        };
+      });
+      return applyQuestAction({ ...prev, posts }, 'reply');
+    });
+  };
+
+  const handleShareStory = (image: string, caption: string) => {
+    setGameState((prev) => {
+      if (!prev) return prev;
+      const newStory = {
+        id: `story-player-${Date.now()}`,
+        authorId: prev.player.id,
+        image,
+        caption,
+        timestamp: 'Just now',
+        viewedByPlayer: true,
+      };
+      return applyQuestAction(
+        { ...prev, stories: [newStory, ...prev.stories] },
+        'story',
+      );
+    });
+    pushToast('Story Shared', 'Your Story is live at the top of the feed.', 'positive');
+  };
+
+  const handleOpenStory = (storyId: string) => {
+    setActiveStoryId(storyId);
+    setGameState((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        stories: prev.stories.map((s) =>
+          s.id === storyId ? { ...s, viewedByPlayer: true } : s,
+        ),
+      };
+    });
+  };
+
+  // Add a character into dmThreads on demand (DMs start empty until added or messaged)
+  const handleAddDmContact = (characterId: string) => {
+    setSelectedDmCharId(characterId);
+    setGameState((prev) => {
+      if (!prev) return prev;
+      const exists = prev.dmThreads.some((t) => t.characterId === characterId);
+      if (exists) {
+        return {
+          ...prev,
+          dmThreads: prev.dmThreads.map((t) =>
+            t.characterId === characterId ? { ...t, unreadCount: 0 } : t,
+          ),
+        };
+      }
+      return {
+        ...prev,
+        dmThreads: [{ characterId, unreadCount: 0, messages: [] }, ...prev.dmThreads],
+      };
+    });
+  };
+
+  const handleSendDm = async (characterId: string, text: string) => {
+    if (!gameState) return;
+    const recipient = gameState.characters.find((c) => c.id === characterId);
+    if (!recipient) return;
+    if (recipient.isBlocked) {
+      throw new Error(`You blocked ${recipient.name}. Unblock them to message.`);
+    }
+
+    const existingThread = gameState.dmThreads.find((t) => t.characterId === characterId);
+    const playerMsg = {
+      id: `dm-p-${Date.now()}`,
+      senderId: gameState.player.id,
+      text,
+      timestamp: 'Just now',
+      isFromPlayer: true,
+    };
+
+    // Optimistically add player's message and add contact if not yet in dmThreads
+    setGameState((prev) => {
+      if (!prev) return prev;
+      const exists = prev.dmThreads.some((t) => t.characterId === characterId);
+      const dmThreads = exists
+        ? prev.dmThreads.map((t) =>
+            t.characterId === characterId
+              ? { ...t, unreadCount: 0, messages: [...t.messages, playerMsg] }
+              : t,
+          )
+        : [
+            { characterId, unreadCount: 0, messages: [playerMsg] },
+            ...prev.dmThreads,
+          ];
+      return applyQuestAction({ ...prev, dmThreads }, 'dm');
+    });
+
+    const currentAct = gameState.acts.find((a) => a.actNumber === gameState.currentActNumber);
+    const res = await fetch('/api/ai/dm', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        universeName: activeUniverse.name,
+        player: gameState.player,
+        recipient,
+        history: existingThread?.messages ?? [],
+        userMessage: text,
+        currentActTitle:
+          gameState.gameMode === 'goal' && currentAct
+            ? `Act ${currentAct.actNumber}: ${currentAct.title}`
+            : undefined,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || 'Could not reach AI engine for DM reply.');
+    }
+
+    const npcMsg = {
+      id: `dm-n-${Date.now()}`,
+      senderId: recipient.id,
+      text: data.replyText,
+      timestamp: 'Just now',
+      isFromPlayer: false,
+    };
+
+    setGameState((prev) => {
+      if (!prev) return prev;
+      const dmThreads = prev.dmThreads.map((t) =>
+        t.characterId === characterId
+          ? { ...t, messages: [...t.messages, npcMsg] }
+          : t,
+      );
+      const relDelta = data.relationshipDelta || 2;
+      const characters = prev.characters.map((c) =>
+        c.id === characterId
+          ? {
+              ...c,
+              relationshipScore: clampRelationship(c.relationshipScore + relDelta),
+            }
+          : c,
+      );
+      const notif = makeNotification({
+        category: 'dm',
+        title: `DM from ${recipient.name}`,
+        body: data.replyText,
+        dayNumber: prev.dayNumber,
+        relatedCharacterId: recipient.id,
+      });
+      return {
+        ...prev,
+        dmThreads,
+        characters,
+        notifications: [notif, ...prev.notifications].slice(0, 60),
+      };
+    });
+  };
+
+  // Live Autonomous Pulse -> NPCs post unprompted & debate existing posts / news wires
+  const handleSimulateLivePulse = async () => {
+    if (!gameState || isPulsingLive) return;
+    setIsPulsingLive(true);
+    try {
+      const recentPostsSummary = gameState.posts
+        .slice(0, 4)
+        .map((p, idx) => {
+          const author =
+            p.authorId === gameState.player.id
+              ? gameState.player
+              : gameState.characters.find((c) => c.id === p.authorId);
+          return `[${idx}] ${author?.name ?? p.authorId}: "${p.content.slice(0, 140)}"`;
+        })
+        .join('\n');
+
+      const currentAct = gameState.acts.find((a) => a.actNumber === gameState.currentActNumber);
+
+      const res = await fetch('/api/ai/autonomous-pulse', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          universeName: activeUniverse.name,
+          universeSetting: activeUniverse.setting,
+          dayNumber: gameState.dayNumber,
+          player: gameState.player,
+          characters: gameState.characters,
+          recentPostsSummary,
+          currentActTitle:
+            gameState.gameMode === 'goal' && currentAct
+              ? `Act ${currentAct.actNumber}: ${currentAct.title}`
+              : undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Could not simulate live pulse.');
+      }
+
+      const newPosts: FeedPost[] = (data.newPosts ?? []).map(
+        (
+          p: {
+            authorId: string;
+            content: string;
+            isLeak: boolean;
+            leakHeadline?: string;
+            comments: Array<{ authorId: string; text: string; replyToIndex?: number }>;
+          },
+          pIdx: number,
+        ) => {
+          const comments: FeedPost['comments'] = [];
+          for (let cIdx = 0; cIdx < (p.comments ?? []).length; cIdx++) {
+            const rawC = p.comments[cIdx];
+            const target =
+              typeof rawC.replyToIndex === 'number' &&
+              rawC.replyToIndex >= 0 &&
+              rawC.replyToIndex < comments.length
+                ? comments[rawC.replyToIndex]
+                : undefined;
+            const targetAuthor = target
+              ? gameState.characters.find((c) => c.id === target.authorId)
+              : undefined;
+            comments.push({
+              id: `pulse-cmt-${Date.now()}-${pIdx}-${cIdx}`,
+              authorId: rawC.authorId,
+              text: rawC.text,
+              timestamp: 'Just now',
+              replyToCommentId: target?.id,
+              replyToHandle: targetAuthor?.handle,
+              likes: Math.floor(18 + Math.random() * 140),
+            });
+          }
+
+          return {
+            id: `pulse-post-${Date.now()}-${pIdx}`,
+            authorId: p.authorId,
+            content: p.content,
+            isLeak: Boolean(p.isLeak),
+            leakHeadline: p.leakHeadline,
+            timestamp: 'Just now',
+            dayNumber: gameState.dayNumber,
+            likes: Math.floor(140 + Math.random() * 880),
+            isLikedByPlayer: false,
+            comments,
+          };
+        },
+      );
+
+      const pulseStoryAuthor = data.story?.authorId
+        ? gameState.characters.find(
+            (c) => c.id === data.story.authorId && !c.isBlocked && !c.isNewsAccount,
+          )
+        : undefined;
+      const pulseStory =
+        pulseStoryAuthor && data.story?.image
+          ? {
+              id: `pulse-story-${Date.now()}`,
+              authorId: pulseStoryAuthor.id,
+              image: data.story.image,
+              caption: data.story.caption || 'Live campus update.',
+              timestamp: 'Just now',
+              viewedByPlayer: false,
+            }
+          : null;
+
+      const incomingPulseDms: Array<{ sender: Character; text: string }> = (
+        data.unpromptedDms ?? []
+      )
+        .map((d: { characterId: string; text: string }) => {
+          const sender = gameState.characters.find(
+            (c) => c.id === d.characterId && !c.isBlocked && !c.isNewsAccount,
+          );
+          return sender && d.text ? { sender, text: d.text } : null;
+        })
+        .filter(
+          (item: { sender: Character; text: string } | null): item is { sender: Character; text: string } =>
+            Boolean(item),
+        );
+
+      setGameState((prev) => {
+        if (!prev) return prev;
+        const updatedExisting = prev.posts.map((post, idx) => {
+          const extra = (data.reactionsToExistingPosts ?? []).filter(
+            (r: { postIndex: number }) => r.postIndex === idx,
+          );
+          if (extra.length === 0) return post;
+          return {
+            ...post,
+            comments: [
+              ...post.comments,
+              ...extra.map(
+                (r: { authorId: string; text: string }, rIdx: number) => ({
+                  id: `pulse-react-${Date.now()}-${idx}-${rIdx}`,
+                  authorId: r.authorId,
+                  text: r.text,
+                  timestamp: 'Just now',
+                  likes: Math.floor(10 + Math.random() * 90),
+                }),
+              ),
+            ],
+          };
+        });
+
+        let nextThreads = [...prev.dmThreads];
+        const dmNotifs: AppNotification[] = [];
+        for (const dm of incomingPulseDms) {
+          const msg = {
+            id: `pulse-dm-${Date.now()}-${dm.sender.id}`,
+            senderId: dm.sender.id,
+            text: dm.text,
+            timestamp: 'Just now',
+            isFromPlayer: false,
+          };
+          const exists = nextThreads.some((t) => t.characterId === dm.sender.id);
+          nextThreads = exists
+            ? nextThreads.map((t) =>
+                t.characterId === dm.sender.id
+                  ? { ...t, unreadCount: t.unreadCount + 1, messages: [...t.messages, msg] }
+                  : t,
+              )
+            : [{ characterId: dm.sender.id, unreadCount: 1, messages: [msg] }, ...nextThreads];
+
+          dmNotifs.push(
+            makeNotification({
+              category: 'dm',
+              title: `New DM from ${dm.sender.name}`,
+              body: dm.text,
+              dayNumber: prev.dayNumber,
+              relatedCharacterId: dm.sender.id,
+            }),
+          );
+        }
+
+        const pulseNotifs: AppNotification[] = newPosts.map((np) => {
+          const author = prev.characters.find((c) => c.id === np.authorId);
+          return makeNotification({
+            category: np.isLeak ? 'leak' : 'reply',
+            title: np.isLeak
+              ? np.leakHeadline || 'Breaking Wire Update'
+              : `${author?.name ?? 'Cast Member'} posted`,
+            body: np.content.slice(0, 140),
+            dayNumber: prev.dayNumber,
+            relatedCharacterId: np.authorId,
+            relatedPostId: np.id,
+          });
+        });
+
+        return {
+          ...prev,
+          posts: [...newPosts, ...updatedExisting],
+          stories: pulseStory ? [pulseStory, ...prev.stories] : prev.stories,
+          dmThreads: nextThreads,
+          notifications: [...dmNotifs, ...pulseNotifs, ...prev.notifications].slice(0, 60),
+        };
+      });
+
+      if (incomingPulseDms.length > 0) {
+        pushToast(
+          `New DM from ${incomingPulseDms[0].sender.name}`,
+          incomingPulseDms[0].text,
+          'neutral',
+        );
+      } else {
+        pushToast(
+          'Live Pulse Active',
+          `${newPosts.length} autonomous posts and live replies just landed on the feed.`,
+          'positive',
+        );
+      }
+    } catch (err) {
+      pushToast(
+        'Live Pulse Failed',
+        err instanceof Error ? err.message : 'AI engine unavailable.',
+        'warning',
+      );
+    } finally {
+      setIsPulsingLive(false);
+    }
+  };
+
+  const handleNextDay = async () => {
+    if (!gameState || isAdvancingDay) return;
+    setIsAdvancingDay(true);
+    const nextDay = gameState.dayNumber + 1;
+    const currentAct = gameState.acts.find((a) => a.actNumber === gameState.currentActNumber);
+
+    try {
+      const res = await fetch('/api/ai/next-day', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          universeName: activeUniverse.name,
+          universeSetting: activeUniverse.setting,
+          dayNumber: nextDay,
+          player: gameState.player,
+          characters: gameState.characters,
+          currentActTitle:
+            gameState.gameMode === 'goal' && currentAct
+              ? `Act ${currentAct.actNumber}: ${currentAct.title}`
+              : undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Could not advance day.');
+      }
+
+      const generatedPosts: FeedPost[] = (data.posts ?? []).map(
+        (
+          p: {
+            authorId: string;
+            content: string;
+            isLeak: boolean;
+            leakHeadline?: string;
+            comments: Array<{ authorId: string; text: string; replyToIndex?: number }>;
+          },
+          pIdx: number,
+        ) => {
+          const comments: FeedPost['comments'] = [];
+          for (let cIdx = 0; cIdx < (p.comments ?? []).length; cIdx++) {
+            const rawC = p.comments[cIdx];
+            const target =
+              typeof rawC.replyToIndex === 'number' &&
+              rawC.replyToIndex >= 0 &&
+              rawC.replyToIndex < comments.length
+                ? comments[rawC.replyToIndex]
+                : undefined;
+            const targetAuthor = target
+              ? gameState.characters.find((c) => c.id === target.authorId)
+              : undefined;
+            comments.push({
+              id: `nd-cmt-${Date.now()}-${pIdx}-${cIdx}`,
+              authorId: rawC.authorId,
+              text: rawC.text,
+              timestamp: 'Just now',
+              replyToCommentId: target?.id,
+              replyToHandle: targetAuthor?.handle,
+              likes: Math.floor(15 + Math.random() * 190),
+            });
+          }
+
+          return {
+            id: `nd-post-${Date.now()}-${pIdx}`,
+            authorId: p.authorId,
+            content: p.content,
+            isLeak: p.isLeak,
+            leakHeadline: p.leakHeadline,
+            timestamp: 'Just now',
+            dayNumber: nextDay,
+            likes: Math.floor(180 + Math.random() * 1100),
+            isLikedByPlayer: false,
+            comments,
+          };
+        },
+      );
+
+      const storyAuthor = gameState.characters.find((c) => c.id === data.story?.authorId);
+      const nextStory = storyAuthor
+        ? {
+            id: `nd-story-${Date.now()}`,
+            authorId: storyAuthor.id,
+            image:
+              data.story?.image ||
+              activeUniverse.storyPresets[0]?.image ||
+              'https://i.pinimg.com/736x/f5/37/64/f537641d4ef73df08eefb55aaad6fede.jpg',
+            caption: data.story.caption,
+            timestamp: 'Just now',
+            viewedByPlayer: false,
+          }
+        : null;
+
+      const incomingDms: Array<{ sender: Character; text: string }> = (
+        data.unpromptedDms ?? []
+      )
+        .map((d: { characterId: string; text: string }) => {
+          const sender = gameState.characters.find(
+            (c) => c.id === d.characterId && !c.isBlocked && !c.isNewsAccount,
+          );
+          return sender && d.text ? { sender, text: d.text } : null;
+        })
+        .filter((item: { sender: Character; text: string } | null): item is { sender: Character; text: string } =>
+          Boolean(item),
+        );
+
+      setGameState((prev) => {
+        if (!prev) return prev;
+        let nextThreads = [...prev.dmThreads];
+        const dayNotifs: AppNotification[] = [];
+
+        for (const dm of incomingDms) {
+          const msg = {
+            id: `nd-dm-${Date.now()}-${dm.sender.id}`,
+            senderId: dm.sender.id,
+            text: dm.text,
+            timestamp: 'Just now',
+            isFromPlayer: false,
+          };
+          const exists = nextThreads.some((t) => t.characterId === dm.sender.id);
+          nextThreads = exists
+            ? nextThreads.map((t) =>
+                t.characterId === dm.sender.id
+                  ? { ...t, unreadCount: t.unreadCount + 1, messages: [...t.messages, msg] }
+                  : t,
+              )
+            : [{ characterId: dm.sender.id, unreadCount: 1, messages: [msg] }, ...nextThreads];
+
+          dayNotifs.push(
+            makeNotification({
+              category: 'dm',
+              title: `New DM from ${dm.sender.name}`,
+              body: dm.text,
+              dayNumber: nextDay,
+              relatedCharacterId: dm.sender.id,
+            }),
+          );
+        }
+
+        for (const gp of generatedPosts) {
+          if (gp.isLeak) {
+            const author = prev.characters.find((c) => c.id === gp.authorId);
+            dayNotifs.push(
+              makeNotification({
+                category: 'leak',
+                title: gp.leakHeadline || `${author?.name ?? 'News Wire'} Leak`,
+                body: gp.content.slice(0, 140),
+                dayNumber: nextDay,
+                relatedCharacterId: gp.authorId,
+                relatedPostId: gp.id,
+              }),
+            );
+          }
+        }
+
+        return {
+          ...prev,
+          dayNumber: nextDay,
+          posts: [...generatedPosts, ...prev.posts],
+          stories: nextStory ? [nextStory, ...prev.stories] : prev.stories,
+          dmThreads: nextThreads,
+          notifications: [...dayNotifs, ...prev.notifications].slice(0, 60),
+        };
+      });
+
+      if (incomingDms.length > 0) {
+        pushToast(
+          `Day ${nextDay} · New DM from ${incomingDms[0].sender.name}`,
+          incomingDms[0].text,
+          'neutral',
+        );
+      } else {
+        pushToast(`Day ${nextDay}`, 'New autonomous posts and stories hit the feed.', 'neutral');
+      }
+    } catch (err) {
+      pushToast(
+        'Could not advance day',
+        err instanceof Error ? err.message : 'AI engine unavailable.',
+        'warning',
+      );
+    } finally {
+      setIsAdvancingDay(false);
+    }
+  };
+
+  const handleUpdateCharacter = (updated: Character) => {
+    setGameState((prev) => {
+      if (!prev) return prev;
+      if (updated.id === prev.player.id || updated.isPlayer) {
+        return { ...prev, player: { ...updated, isPlayer: true } };
+      }
+      return {
+        ...prev,
+        characters: prev.characters.map((c) => (c.id === updated.id ? updated : c)),
+      };
+    });
+  };
+
+  const handleToggleBlockCharacter = (characterId: string) => {
+    const target = gameState?.characters.find((c) => c.id === characterId);
+    if (!target) return;
+    const willBlock = !target.isBlocked;
+
+    setGameState((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        characters: prev.characters.map((c) =>
+          c.id === characterId ? { ...c, isBlocked: willBlock } : c,
+        ),
+        dmThreads: willBlock
+          ? prev.dmThreads.map((t) =>
+              t.characterId === characterId ? { ...t, unreadCount: 0 } : t,
+            )
+          : prev.dmThreads,
+      };
+    });
+
+    pushToast(
+      willBlock ? `Blocked ${target.name}` : `Unblocked ${target.name}`,
+      willBlock
+        ? 'Their posts, replies, and DMs are hidden until you unblock them.'
+        : 'They can interact with you on the feed and in DMs again.',
+      willBlock ? 'warning' : 'positive',
+    );
+  };
+
+  const handleDeleteCharacter = (characterId: string) => {
+    const target = gameState?.characters.find((c) => c.id === characterId);
+    if (!target) return;
+
+    setGameState((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        characters: prev.characters.filter((c) => c.id !== characterId),
+        dmThreads: prev.dmThreads.filter((t) => t.characterId !== characterId),
+        stories: prev.stories.filter((s) => s.authorId !== characterId),
+      };
+    });
+
+    if (accountModalId === characterId) {
+      setAccountModalId(null);
+    }
+    if (selectedDmCharId === characterId) {
+      setSelectedDmCharId(null);
+    }
+
+    pushToast(
+      'Character Deleted',
+      `${target.name} was removed from ${activeUniverse.name}.`,
+      'warning',
+    );
+  };
+
+  const handleAddCharacter = (newChar: Character) => {
+    setGameState((prev) => {
+      if (!prev) return prev;
+      return { ...prev, characters: [newChar, ...prev.characters] };
+    });
+    pushToast('Character Added', `${newChar.name} joined ${activeUniverse.name}.`, 'positive');
+  };
+
+  const handleSelectDmThread = (characterId: string) => {
+    setSelectedDmCharId(characterId);
+    setGameState((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        dmThreads: prev.dmThreads.map((t) =>
+          t.characterId === characterId ? { ...t, unreadCount: 0 } : t,
+        ),
+      };
+    });
+  };
+
+  const handleMarkAllNotificationsRead = () => {
+    setGameState((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        notifications: prev.notifications.map((n) => ({ ...n, read: true })),
+      };
+    });
+  };
+
+  const handleSelectNotification = (notif: AppNotification) => {
+    setGameState((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        notifications: prev.notifications.map((n) =>
+          n.id === notif.id ? { ...n, read: true } : n,
+        ),
+      };
+    });
+
+    if (notif.category === 'dm' && notif.relatedCharacterId) {
+      const stillExists = gameState?.characters.some((c) => c.id === notif.relatedCharacterId);
+      if (stillExists) {
+        handleAddDmContact(notif.relatedCharacterId);
+        setActiveTab('dms');
+      }
+    } else if (notif.category === 'activity') {
+      setActiveTab('activities');
+    } else if (notif.category === 'act') {
+      setActiveTab('story');
+    } else if (notif.category === 'relationship' && notif.relatedCharacterId) {
+      const stillExists = gameState?.characters.some((c) => c.id === notif.relatedCharacterId);
+      if (stillExists) setAccountModalId(notif.relatedCharacterId);
+    } else {
+      setActiveTab('feed');
+    }
+  };
+
+  if (!hydrated) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#09090B] text-sm font-medium text-[#94A3B8]">
+        Loading STATUS: PULSE...
+      </div>
+    );
+  }
+
+  if (!gameState) {
+    return (
+      <>
+        <StartScreen
+          universes={allUniverses}
+          savedRun={savedRun}
+          onContinueSaved={() => savedRun && setGameState(savedRun)}
+          onStartNewGame={handleStartNewGame}
+          onOpenCreateUniverse={() => setCreateUniverseOpen(true)}
+        />
+        {createUniverseOpen && (
+          <CreateUniverseModal
+            onClose={() => setCreateUniverseOpen(false)}
+            onCreateUniverse={handleCreateUniverse}
+          />
+        )}
+      </>
+    );
+  }
+
+  const unreadDmCount = gameState.dmThreads.reduce((sum, t) => sum + t.unreadCount, 0);
+  const unreadAlertsCount = gameState.notifications.filter((n) => !n.read).length;
+  const currentAct = gameState.acts.find((a) => a.actNumber === gameState.currentActNumber);
+  const accountModalCharacter = accountModalId
+    ? accountModalId === gameState.player.id || accountModalId === 'player'
+      ? gameState.player
+      : gameState.characters.find((c) => c.id === accountModalId) ?? null
+    : null;
+
+  const nonNewsRoster = gameState.characters.filter((c) => !c.isNewsAccount && !c.isBlocked);
+  const newsWires = gameState.characters.filter((c) => c.isNewsAccount && !c.isBlocked);
+
+  return (
+    <div className="min-h-screen bg-[#09090B] pb-20 lg:pb-8 text-[#F8FAFC]">
+      <TopNav
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        player={gameState.player}
+        onOpenPlayerProfile={() => setAccountModalId(gameState.player.id)}
+        onNextDay={handleNextDay}
+        isAdvancingDay={isAdvancingDay}
+        unreadDmCount={unreadDmCount}
+        unreadAlertsCount={unreadAlertsCount}
+        activitiesCount={gameState.activityHistory.length}
+        dayNumber={gameState.dayNumber}
+      />
+
+      {/* Toast Stack */}
+      {toasts.length > 0 && (
+        <div
+          aria-live="polite"
+          className="fixed bottom-20 right-4 z-50 flex w-full max-w-sm flex-col gap-2 lg:bottom-5"
+        >
+          {toasts.map((t) => (
+            <div
+              key={t.id}
+              className={`rounded-xl border px-4 py-3 shadow-2xl ${
+                t.tone === 'warning'
+                  ? 'border-rose-500/40 bg-[#1B1217] text-rose-100'
+                  : t.tone === 'positive'
+                    ? 'border-emerald-500/40 bg-[#121917] text-[#F8FAFC]'
+                    : 'border-[#2A2E3F] bg-[#12141C] text-[#F8FAFC]'
+              }`}
+            >
+              <p className="text-xs font-bold">{t.title}</p>
+              <p className="mt-0.5 line-clamp-2 text-xs text-[#CBD5E1]">{t.detail}</p>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+        {activeTab === 'feed' && (
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            {/* Left Sidebar: Status AI Player Card (Followers & Reputation ONLY) + Current Act Quests */}
+            <aside className="hidden lg:block lg:col-span-3 space-y-4">
+              <div className="rounded-2xl border border-[#232634] bg-[#12141C] p-5">
+                <button
+                  type="button"
+                  onClick={() => setAccountModalId(gameState.player.id)}
+                  className="group flex w-full items-center gap-3 text-left"
+                >
+                  <AvatarImage
+                    src={gameState.player.avatar}
+                    name={gameState.player.name}
+                    sizeClass="h-12 w-12 ring-1 ring-[#2E3348]"
+                  />
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-bold text-[#F8FAFC] group-hover:underline">
+                      {gameState.player.name}
+                    </p>
+                    <p className="truncate text-xs text-[#94A3B8]">{gameState.player.handle}</p>
+                  </div>
+                </button>
+
+                <p className="mt-3 text-xs leading-relaxed text-[#CBD5E1]">
+                  {gameState.player.bio}
+                </p>
+
+                <div className="mt-4 grid grid-cols-2 gap-3 border-t border-[#232634] pt-3.5">
+                  <div>
+                    <p className="text-base font-bold text-[#F8FAFC] tabular-nums">
+                      {formatCompactNumber(gameState.player.followers)}
+                    </p>
+                    <p className="text-[11px] text-[#94A3B8]">Followers</p>
+                  </div>
+                  <div>
+                    <p className="text-base font-bold text-indigo-300 tabular-nums">
+                      {gameState.player.reputation} / 100
+                    </p>
+                    <p className="text-[11px] text-[#94A3B8]">Reputation</p>
+                  </div>
+                </div>
+
+                {/* Status AI style Reputation Progress Bar */}
+                <div className="mt-3">
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#1D2130]">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-emerald-400 transition-all"
+                      style={{ width: `${Math.max(4, Math.min(100, gameState.player.reputation))}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Active Act Tracker */}
+              {gameState.gameMode === 'goal' && currentAct && (
+                <div className="rounded-2xl border border-[#232634] bg-[#12141C] p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-indigo-400 tabular-nums">
+                      Act {currentAct.actNumber} / {gameState.acts.length}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('story')}
+                      className="text-xs font-semibold text-[#F8FAFC] hover:underline"
+                    >
+                      Open Arc
+                    </button>
+                  </div>
+                  <h2 className="text-sm font-bold text-[#F8FAFC]">{currentAct.title}</h2>
+                  <p className="text-xs leading-relaxed text-[#94A3B8] line-clamp-3">
+                    {currentAct.summary}
+                  </p>
+                  <ul className="space-y-2 border-t border-[#232634] pt-3">
+                    {currentAct.quests.map((q) => (
+                      <li key={q.id} className="flex items-center justify-between gap-2 text-xs">
+                        <span className="flex items-center gap-1.5 min-w-0">
+                          {q.completed ? (
+                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                          ) : (
+                            <Circle className="h-3.5 w-3.5 shrink-0 text-[#64748B]" />
+                          )}
+                          <span
+                            className={`truncate ${
+                              q.completed ? 'text-[#64748B] line-through' : 'text-[#E2E8F0]'
+                            }`}
+                          >
+                            {q.label}
+                          </span>
+                        </span>
+                        <span className="font-semibold text-[#94A3B8] tabular-nums shrink-0">
+                          {q.currentCount}/{q.targetCount}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </aside>
+
+            {/* Center Feed Column */}
+            <div className="space-y-4 lg:col-span-6">
+              <StoriesBar
+                player={gameState.player}
+                stories={gameState.stories}
+                characters={gameState.characters}
+                onOpenStory={handleOpenStory}
+                onOpenShareStory={() => setShareStoryOpen(true)}
+              />
+
+              <FeedComposer
+                universeName={activeUniverse.name}
+                player={gameState.player}
+                characters={gameState.characters}
+                presets={activeUniverse.storyPresets}
+                onPublishPost={handlePublishPost}
+                onGenerateActivity={handleGenerateActivity}
+                onFinalizeActivity={handleFinalizeActivity}
+                onOpenAccount={(id) => setAccountModalId(id)}
+              />
+
+              {/* Live Autonomous Feed Trigger Bar */}
+              <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#232634] bg-[#12141C] px-4 py-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-[#F8FAFC]">Live Internet Pulse</p>
+                  <p className="truncate text-[11px] text-[#94A3B8]">
+                    Trigger autonomous NPC posts, replies to News Wires, and internet banter now.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={isPulsingLive}
+                  onClick={handleSimulateLivePulse}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-indigo-400/50 bg-indigo-500/15 px-3.5 py-1.5 text-xs font-bold text-indigo-200 transition-colors hover:bg-indigo-500/25 disabled:opacity-50 whitespace-nowrap shrink-0"
+                >
+                  <Zap className="h-3.5 w-3.5 text-indigo-400" />
+                  <span>{isPulsingLive ? 'Simulating...' : 'Live Pulse'}</span>
+                </button>
+              </div>
+
+              <div className="space-y-4">
+                {gameState.posts.map((post) => (
+                  <FeedPostCard
+                    key={post.id}
+                    post={post}
+                    player={gameState.player}
+                    characters={gameState.characters}
+                    onToggleLike={handleToggleLike}
+                    onReplyToPost={handleReplyToPost}
+                    onOpenAccount={(id) => setAccountModalId(id)}
+                  />
+                ))}
+              </div>
+            </div>
+
+            {/* Right Sidebar: Anonymous Wires & Key Relationships with Emojis */}
+            <aside className="hidden lg:block lg:col-span-3 space-y-4">
+              {newsWires.length > 0 && (
+                <div className="rounded-2xl border border-[#232634] bg-[#12141C] p-5 space-y-3">
+                  <div className="flex items-center gap-2">
+                    <TrendingUp className="h-4 w-4 text-amber-400" />
+                    <h2 className="text-sm font-bold text-[#F8FAFC]">Anonymous Wires</h2>
+                  </div>
+                  <div className="space-y-2">
+                    {newsWires.map((wire) => (
+                      <button
+                        key={wire.id}
+                        type="button"
+                        onClick={() => setAccountModalId(wire.id)}
+                        className="flex w-full items-center gap-2.5 rounded-xl p-2 text-left hover:bg-[#181B26]"
+                      >
+                        <AvatarImage src={wire.avatar} name={wire.name} sizeClass="h-9 w-9" />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-bold text-[#F8FAFC]">{wire.name}</p>
+                          <p className="truncate text-[11px] text-[#94A3B8]">
+                            {wire.handle} · {formatCompactNumber(wire.followers)}
+                          </p>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="rounded-2xl border border-[#232634] bg-[#12141C] p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Users className="h-4 w-4 text-indigo-400" />
+                    <h2 className="text-sm font-bold text-[#F8FAFC]">Cast Pulse</h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('cast')}
+                    className="text-xs font-semibold text-indigo-400 hover:underline"
+                  >
+                    See all ({nonNewsRoster.length})
+                  </button>
+                </div>
+
+                <div className="space-y-2">
+                  {nonNewsRoster.slice(0, 8).map((char) => {
+                    const tier = getRelationshipTierInfo(char.relationshipScore);
+                    return (
+                      <button
+                        key={char.id}
+                        type="button"
+                        onClick={() => setAccountModalId(char.id)}
+                        className="flex w-full items-center justify-between gap-2 rounded-xl p-2 text-left hover:bg-[#181B26]"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <AvatarImage src={char.avatar} name={char.name} sizeClass="h-8 w-8" />
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-bold text-[#F8FAFC]">{char.name}</p>
+                            <p className="truncate text-[11px] text-[#94A3B8]">
+                              {getDynamicEmoji(char.specialDynamic)} {char.specialDynamic} ·{' '}
+                              {tier.emoji} {tier.tierLabel}
+                            </p>
+                          </div>
+                        </div>
+                        <span className="text-xs font-semibold text-[#CBD5E1] tabular-nums shrink-0">
+                          {tier.score >= 0 ? `+${tier.score}` : tier.score}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </aside>
+          </div>
+        )}
+
+        {activeTab === 'dms' && (
+          <DMsView
+            player={gameState.player}
+            characters={gameState.characters}
+            threads={gameState.dmThreads}
+            selectedCharacterId={selectedDmCharId}
+            onSelectCharacter={handleSelectDmThread}
+            onAddContact={handleAddDmContact}
+            onSendDm={handleSendDm}
+            onOpenAccount={(id) => setAccountModalId(id)}
+            onToggleBlock={handleToggleBlockCharacter}
+          />
+        )}
+
+        {activeTab === 'activities' && (
+          <ActivitiesHistoryView
+            activities={gameState.activityHistory}
+            characters={gameState.characters}
+            onOpenAccount={(id) => setAccountModalId(id)}
+            onGoToFeedComposer={() => setActiveTab('feed')}
+          />
+        )}
+
+        {activeTab === 'alerts' && (
+          <NotificationsView
+            notifications={gameState.notifications}
+            characters={gameState.characters}
+            onMarkAllRead={handleMarkAllNotificationsRead}
+            onSelectNotification={handleSelectNotification}
+          />
+        )}
+
+        {activeTab === 'story' && (
+          <StoryArcView
+            universeName={activeUniverse.name}
+            gameMode={gameState.gameMode}
+            acts={gameState.acts}
+            currentActNumber={gameState.currentActNumber}
+            storyCompleted={gameState.storyCompleted}
+            codexEntries={activeUniverse.codexEntries}
+            onSwitchMode={(mode) =>
+              setGameState((prev) => (prev ? { ...prev, gameMode: mode } : prev))
+            }
+            onGoToFeed={() => setActiveTab('feed')}
+          />
+        )}
+
+        {activeTab === 'cast' && (
+          <CastManager
+            player={gameState.player}
+            characters={gameState.characters}
+            gameMode={gameState.gameMode}
+            universeName={activeUniverse.name}
+            onOpenAccount={(id) => setAccountModalId(id)}
+            onOpenNewCharacter={() => setCharCreatorOpen(true)}
+            onSwitchGameMode={(mode) =>
+              setGameState((prev) => (prev ? { ...prev, gameMode: mode } : prev))
+            }
+            onReturnToStart={() => {
+              setSavedRun(gameState);
+              setGameState(null);
+            }}
+          />
+        )}
+      </main>
+
+      {/* Modals */}
+      {accountModalCharacter && (
+        <AccountModal
+          character={accountModalCharacter}
+          isPlayer={
+            accountModalCharacter.id === gameState.player.id ||
+            Boolean(accountModalCharacter.isPlayer)
+          }
+          posts={gameState.posts}
+          onClose={() => setAccountModalId(null)}
+          onUpdateCharacter={handleUpdateCharacter}
+          onStartDm={(charId) => {
+            handleAddDmContact(charId);
+            setActiveTab('dms');
+          }}
+          onToggleBlock={handleToggleBlockCharacter}
+          onDeleteCharacter={handleDeleteCharacter}
+        />
+      )}
+
+      {activeStoryId && (
+        <StoryViewerModal
+          stories={gameState.stories}
+          activeStoryId={activeStoryId}
+          player={gameState.player}
+          characters={gameState.characters}
+          onClose={() => setActiveStoryId(null)}
+          onSelectStory={handleOpenStory}
+          onOpenAccount={(id) => setAccountModalId(id)}
+          onQuickReplyDm={handleSendDm}
+        />
+      )}
+
+      {shareStoryOpen && (
+        <ShareStoryModal
+          universeName={activeUniverse.name}
+          presets={activeUniverse.storyPresets}
+          onClose={() => setShareStoryOpen(false)}
+          onShare={handleShareStory}
+        />
+      )}
+
+      {charCreatorOpen && (
+        <CharacterCreatorModal
+          universeName={activeUniverse.name}
+          universeSetting={activeUniverse.setting}
+          onClose={() => setCharCreatorOpen(false)}
+          onCreate={handleAddCharacter}
+        />
+      )}
+    </div>
+  );
+}
