@@ -417,3 +417,87 @@ test('GoogleDriveSync.loadLatestSave merges profiles across duplicate Drive save
   assert.equal(loaded?.payload.activeProfileId, 'prof-phone');
 });
 
+test('mergeCloudAndLocalProfiles syncs gameplay progress inside an existing profile across devices even under clock skew', async () => {
+  const { createProfileRecord, getGameStateProgressScore, mergeCloudAndLocalProfiles } =
+    await import('./google-drive-sync');
+
+  // PC has profile 'prof-shared' at Day 1 with 0 posts/DMs, but PC clock was slightly ahead
+  const gsPcStale = makeMinimalGameState('2026-11-28T10:00:05.000Z');
+  gsPcStale.dayNumber = 1;
+  const pcProfile = createProfileRecord(gsPcStale, 'Shared Run', 'prof-shared');
+
+  // Phone played the same profile 'prof-shared' up to Day 2, sent DMs with images, posted comments with images, and gained relationship %
+  const gsPhoneProgressed = makeMinimalGameState('2026-11-28T10:00:02.000Z');
+  gsPhoneProgressed.dayNumber = 2;
+  gsPhoneProgressed.posts = [
+    {
+      id: 'p-1',
+      authorId: 'player',
+      content: 'Late night in the common room',
+      timestamp: 'Just now',
+      likes: 42,
+      isScandal: false,
+      comments: [
+        {
+          id: 'c-1',
+          authorId: 'player',
+          authorName: 'Elena Vance',
+          authorHandle: '@elenavance',
+          authorAvatar: 'https://example.com/a.jpg',
+          text: 'Proof from the corridor',
+          image: 'https://i.pinimg.com/originals/ab/5f/28/ab5f283bf40aebbc8f8b9986f227ceec.jpg',
+          timestamp: 'Just now',
+        },
+      ],
+    },
+  ];
+  gsPhoneProgressed.dmThreads = [
+    {
+      characterId: 'hp-draco',
+      unreadCount: 0,
+      messages: [
+        {
+          id: 'm-1',
+          senderId: 'player',
+          text: 'Look at this photo',
+          image: 'https://i.pinimg.com/originals/ab/5f/28/ab5f283bf40aebbc8f8b9986f227ceec.jpg',
+          timestamp: 'Just now',
+        },
+      ],
+    },
+  ];
+  const phoneProfile = createProfileRecord(gsPhoneProgressed, 'Shared Run', 'prof-shared');
+
+  assert.ok(getGameStateProgressScore(gsPhoneProgressed) > getGameStateProgressScore(gsPcStale));
+
+  const localStore = {
+    activeProfileId: 'prof-shared',
+    profiles: [pcProfile],
+    deletedProfileIds: [],
+    updatedAt: '2026-11-28T10:00:05.000Z',
+  };
+
+  const mergedResult = mergeCloudAndLocalProfiles(localStore, {
+    version: 2,
+    updatedAt: '2026-11-28T10:00:02.000Z',
+    activeProfileId: 'prof-shared',
+    profiles: [phoneProfile],
+    deletedProfileIds: [],
+    gameState: gsPhoneProgressed,
+    customUniverses: [],
+  });
+
+  const syncedProfile = mergedResult.merged.profiles.find((p) => p.id === 'prof-shared');
+  assert.equal(syncedProfile?.gameState.dayNumber, 2);
+  assert.equal(syncedProfile?.gameState.posts.length, 1);
+  assert.equal(
+    syncedProfile?.gameState.posts[0]?.comments[0]?.image,
+    'https://i.pinimg.com/originals/ab/5f/28/ab5f283bf40aebbc8f8b9986f227ceec.jpg',
+  );
+  assert.equal(
+    syncedProfile?.gameState.dmThreads[0]?.messages[0]?.image,
+    'https://i.pinimg.com/originals/ab/5f/28/ab5f283bf40aebbc8f8b9986f227ceec.jpg',
+  );
+});
+
+

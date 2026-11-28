@@ -3,15 +3,18 @@ export type GameMode = 'goal' | 'sandbox';
 export type DMFrequency = 'low' | 'medium' | 'high';
 
 export type SpecialDynamic =
-  | 'Enemies'
-  | 'Rivals'
   | 'Friends'
   | 'Best Friends'
-  | 'Lovers'
+  | 'Crush'
   | 'Secret Crush'
-  | 'Exes'
+  | 'Lovers'
+  | 'Rivals'
+  | 'Enemies'
   | 'Frenemies'
+  | 'Exes'
   | 'Mentor'
+  | 'Found Family'
+  | 'Situationship'
   | string;
 
 export interface Character {
@@ -26,18 +29,21 @@ export interface Character {
   isPlayer?: boolean;
   followers: number;
   reputation: number;
-  relationshipScore: number; // -100 to +100
+  relationshipScore: number; // -100 to +100 (0..100% unified Friendship Bar)
   specialDynamic: SpecialDynamic;
   dmFrequency: DMFrequency;
   isBlocked?: boolean;
   faction?: string;
   galleryPhotos?: string[];
+  thoughtBubble?: string;
+  thoughtUpdatedAt?: string;
 }
 
 export interface FeedComment {
   id: string;
   authorId: string;
   text: string;
+  image?: string;
   timestamp: string;
   replyToCommentId?: string;
   replyToHandle?: string;
@@ -73,6 +79,7 @@ export interface DMMessage {
   id: string;
   senderId: string;
   text: string;
+  image?: string;
   timestamp: string;
   isFromPlayer: boolean;
 }
@@ -99,6 +106,7 @@ export interface ActivityDraft {
   summary: string;
   repDelta: number;
   relationshipDeltas: Record<string, number>;
+  thoughtUpdates?: Array<{ characterId: string; thought: string }>;
   leakHeadline: string;
   leakPostBody: string;
   leakAuthorId?: string;
@@ -215,6 +223,7 @@ export interface GameState {
 
 export interface RelationshipTierInfo {
   score: number;
+  friendshipPercent: number;
   tierLabel: string;
   emoji: string;
   tierThreshold: number;

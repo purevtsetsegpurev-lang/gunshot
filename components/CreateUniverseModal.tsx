@@ -108,7 +108,7 @@ export default function CreateUniverseModal({
           isNewsAccount: Boolean(c.isNewsAccount),
           followers: c.isNewsAccount ? 120000 : 18500 + i * 7200,
           reputation: 72,
-          relationshipScore: Number(c.relationshipScore) || 0,
+          relationshipScore: 0,
           specialDynamic: c.specialDynamic || 'Acquaintance',
           dmFrequency:
             c.isNewsAccount
@@ -148,7 +148,7 @@ export default function CreateUniverseModal({
               isNewsAccount: false,
               followers: 48200,
               reputation: 74,
-              relationshipScore: -20,
+              relationshipScore: 0,
               specialDynamic: 'Rivals',
               dmFrequency: 'high' as const,
             },
@@ -163,7 +163,7 @@ export default function CreateUniverseModal({
               isNewsAccount: false,
               followers: 21500,
               reputation: 85,
-              relationshipScore: 45,
+              relationshipScore: 0,
               specialDynamic: 'Best Friends',
               dmFrequency: 'medium' as const,
             },

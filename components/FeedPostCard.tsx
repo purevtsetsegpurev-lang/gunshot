@@ -1,21 +1,24 @@
 'use client';
 
 import React, { useState } from 'react';
-import { ChevronDown, ChevronUp, Heart, MessageSquare, Send } from 'lucide-react';
+import { ChevronDown, ChevronUp, Heart, ImagePlus, Link2, MessageSquare, Send, X } from 'lucide-react';
 import type { Character, FeedPost } from '@/lib/types';
 import {
   DEFAULT_COMMENT_BATCH_SIZE,
   formatCompactNumber,
   getCommentThreadSlice,
+  isSafeImageUrl,
 } from '@/lib/game-rules';
+import { compressImageFile } from '@/lib/image-compression';
 import AvatarImage from './AvatarImage';
 
 interface FeedPostCardProps {
   post: FeedPost;
   player: Character;
   characters: Character[];
+  isReplying?: boolean;
   onToggleLike: (postId: string) => void;
-  onReplyToPost: (postId: string, text: string, replyToHandle?: string) => void;
+  onReplyToPost: (postId: string, text: string, replyToHandle?: string, image?: string) => void;
   onOpenAccount: (characterId: string) => void;
 }
 
@@ -23,6 +26,7 @@ export default function FeedPostCard({
   post,
   player,
   characters,
+  isReplying = false,
   onToggleLike,
   onReplyToPost,
   onOpenAccount,
@@ -31,6 +35,10 @@ export default function FeedPostCard({
   const [visibleLimit, setVisibleLimit] = useState(DEFAULT_COMMENT_BATCH_SIZE);
   const [replyOpen, setReplyOpen] = useState(false);
   const [replyText, setReplyText] = useState('');
+  const [replyImage, setReplyImage] = useState('');
+  const [showUrlInput, setShowUrlInput] = useState(false);
+  const [replyImageUrlDraft, setReplyImageUrlDraft] = useState('');
+  const [replyImageError, setReplyImageError] = useState('');
   const [replyTargetHandle, setReplyTargetHandle] = useState<string | undefined>(undefined);
 
   const resolveAuthor = (authorId: string): Character | undefined => {
@@ -68,11 +76,49 @@ export default function FeedPostCard({
     });
   };
 
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const compressed = await compressImageFile(file, {
+        maxWidth: 800,
+        maxHeight: 800,
+        quality: 0.8,
+        mimeType: 'image/jpeg',
+      });
+      if (compressed) {
+        setReplyImage(compressed);
+        setReplyImageError('');
+        setShowUrlInput(false);
+      }
+    } catch {
+      setReplyImageError('Could not process photo.');
+    }
+    e.target.value = '';
+  };
+
+  const handleApplyImageUrl = () => {
+    const trimmed = replyImageUrlDraft.trim();
+    if (!isSafeImageUrl(trimmed)) {
+      setReplyImageError('Enter a valid http(s) image URL.');
+      return;
+    }
+    setReplyImage(trimmed);
+    setReplyImageUrlDraft('');
+    setReplyImageError('');
+    setShowUrlInput(false);
+  };
+
   const handleReplySubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!replyText.trim()) return;
-    onReplyToPost(post.id, replyText.trim(), replyTargetHandle);
+    if (!replyText.trim() && !replyImage) return;
+    const cleanText = replyText.trim() || 'Shared a photo';
+    onReplyToPost(post.id, cleanText, replyTargetHandle, replyImage || undefined);
     setReplyText('');
+    setReplyImage('');
+    setReplyImageUrlDraft('');
+    setReplyImageError('');
+    setShowUrlInput(false);
     setReplyTargetHandle(undefined);
     setCommentsOpen(true);
     setVisibleLimit((prev) => Math.max(prev, visibleComments.length + 10));
@@ -248,6 +294,16 @@ export default function FeedPostCard({
                     ? comment.text.slice(comment.replyToHandle.length).trimStart()
                     : comment.text}
                 </p>
+                {comment.image && (
+                  <div className="mt-2 overflow-hidden rounded-lg border border-[#2E2621] bg-[#100D0B]">
+                    <img
+                      src={comment.image}
+                      alt={`Comment photo by ${cAuthor.name}`}
+                      referrerPolicy="no-referrer"
+                      className="max-h-56 w-full object-cover"
+                    />
+                  </div>
+                )}
               </div>
             );
           })}
@@ -278,34 +334,138 @@ export default function FeedPostCard({
               </button>
             )
           )}
+
+          {isReplying && (
+            <p className="px-1 pt-1 text-[11px] font-medium italic text-amber-300">
+              Cast members are typing replies...
+            </p>
+          )}
         </div>
       )}
 
-      {/* Player Comment Input */}
+      {!commentsOpen && isReplying && (
+        <p className="mt-2 px-1 text-[11px] font-medium italic text-amber-300">
+          Cast members are typing replies...
+        </p>
+      )}
+
+      {/* Player Comment Input with Photo Attachment */}
       {(replyOpen || (commentsOpen && visibleComments.length > 0)) && (
-        <form onSubmit={handleReplySubmit} className="mt-3 flex items-center gap-2">
-          <AvatarImage src={player.avatar} name={player.name} sizeClass="h-8 w-8 shrink-0" />
-          <input
-            type="text"
-            value={replyText}
-            onChange={(e) => setReplyText(e.target.value)}
-            placeholder={
-              replyTargetHandle
-                ? `Replying to ${replyTargetHandle}...`
-                : 'Add your reply to the thread...'
-            }
-            aria-label="Reply to post"
-            className="min-w-0 flex-1 rounded-xl border border-[#3D322B] bg-[#100D0B] px-3 py-2 text-base sm:text-xs text-[#FAF6F0] placeholder:text-[#786B5E] focus:border-amber-400 focus:outline-none"
-          />
-          <button
-            type="submit"
-            disabled={!replyText.trim()}
-            aria-label="Send reply"
-            className="inline-flex h-10 sm:h-9 shrink-0 items-center gap-1 rounded-xl bg-white px-3.5 text-xs font-bold text-zinc-950 hover:bg-zinc-200 disabled:opacity-40"
-          >
-            <Send className="h-3.5 w-3.5" />
-            <span>Reply</span>
-          </button>
+        <form onSubmit={handleReplySubmit} className="mt-3 space-y-2">
+          {replyTargetHandle && (
+            <div className="flex items-center justify-between rounded-lg border border-[#2E2621] bg-[#100D0B] px-2.5 py-1 text-[11px] text-[#A89B8E]">
+              <span>
+                Replying to <strong className="text-amber-300">{replyTargetHandle}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => setReplyTargetHandle(undefined)}
+                className="text-[#A89B8E] hover:text-white"
+              >
+                Cancel
+              </button>
+            </div>
+          )}
+
+          {replyImage && (
+            <div className="relative inline-block overflow-hidden rounded-xl border border-amber-500/40 bg-[#100D0B]">
+              <img
+                src={replyImage}
+                alt="Comment attachment preview"
+                referrerPolicy="no-referrer"
+                className="h-24 w-auto max-w-[200px] object-cover"
+              />
+              <button
+                type="button"
+                onClick={() => setReplyImage('')}
+                aria-label="Remove attached comment image"
+                className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/75 text-white hover:bg-black"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          {showUrlInput && (
+            <div className="flex items-center gap-1.5">
+              <input
+                type="url"
+                value={replyImageUrlDraft}
+                onChange={(e) => setReplyImageUrlDraft(e.target.value)}
+                placeholder="Paste image URL (https://...)..."
+                aria-label="Comment image URL"
+                className="min-w-0 flex-1 rounded-lg border border-[#3D322B] bg-[#100D0B] px-2.5 py-1.5 text-xs text-[#FAF6F0] placeholder:text-[#786B5E]"
+              />
+              <button
+                type="button"
+                onClick={handleApplyImageUrl}
+                className="rounded-lg bg-amber-500 px-2.5 py-1.5 text-xs font-bold text-zinc-950 hover:bg-amber-400"
+              >
+                Attach
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowUrlInput(false);
+                  setReplyImageError('');
+                }}
+                className="rounded-lg border border-[#3D322B] px-2 py-1.5 text-xs text-[#A89B8E] hover:text-white"
+              >
+                Close
+              </button>
+            </div>
+          )}
+
+          {replyImageError && (
+            <p className="text-[11px] font-medium text-rose-400">{replyImageError}</p>
+          )}
+
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <AvatarImage src={player.avatar} name={player.name} sizeClass="h-8 w-8 shrink-0" />
+            <input
+              type="text"
+              value={replyText}
+              onChange={(e) => setReplyText(e.target.value)}
+              placeholder={
+                replyTargetHandle
+                  ? `Replying to ${replyTargetHandle}...`
+                  : 'Add your reply or photo to the thread...'
+              }
+              aria-label="Reply to post"
+              className="min-w-0 flex-1 rounded-xl border border-[#3D322B] bg-[#100D0B] px-3 py-2 text-base sm:text-xs text-[#FAF6F0] placeholder:text-[#786B5E] focus:border-amber-400 focus:outline-none"
+            />
+            <label
+              title="Upload photo to comment"
+              aria-label="Upload photo to comment"
+              className="inline-flex h-10 w-10 sm:h-9 sm:w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#3D322B] bg-[#201A16] text-amber-300 hover:border-amber-400 hover:bg-[#261F1A]"
+            >
+              <ImagePlus className="h-4 w-4" />
+              <input
+                type="file"
+                accept="image/*"
+                onChange={handleFileChange}
+                className="sr-only"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => setShowUrlInput((v) => !v)}
+              title="Paste image URL"
+              aria-label="Paste comment image URL"
+              className="inline-flex h-10 w-10 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl border border-[#3D322B] bg-[#201A16] text-[#D6C9BA] hover:border-amber-400 hover:text-white"
+            >
+              <Link2 className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="submit"
+              disabled={!replyText.trim() && !replyImage}
+              aria-label="Send reply"
+              className="inline-flex h-10 sm:h-9 shrink-0 items-center gap-1 rounded-xl bg-white px-3.5 text-xs font-bold text-zinc-950 hover:bg-zinc-200 disabled:opacity-40"
+            >
+              <Send className="h-3.5 w-3.5" />
+              <span>Reply</span>
+            </button>
+          </div>
         </form>
       )}
     </article>

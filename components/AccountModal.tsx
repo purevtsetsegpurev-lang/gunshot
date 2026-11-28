@@ -9,7 +9,9 @@ import {
   ChevronRight,
   Edit3,
   MessageCircle,
+  RefreshCw,
   ShieldCheck,
+  Tag,
   Trash2,
   Upload,
   X,
@@ -26,6 +28,7 @@ import {
   getDynamicEmoji,
   getRelationshipTierInfo,
   isSafeImageUrl,
+  relationshipScoreToPercent,
 } from '@/lib/game-rules';
 import AvatarImage from './AvatarImage';
 import { compressImageFile } from '@/lib/image-compression';
@@ -50,6 +53,8 @@ interface AccountModalProps {
   character: Character;
   isPlayer: boolean;
   posts: FeedPost[];
+  isRefreshingThought?: boolean;
+  onRefreshThought?: (characterId: string) => void;
   onClose: () => void;
   onUpdateCharacter: (updated: Character) => void;
   onStartDm: (characterId: string) => void;
@@ -62,6 +67,8 @@ export default function AccountModal({
   character,
   isPlayer,
   posts,
+  isRefreshingThought = false,
+  onRefreshThought,
   onClose,
   onUpdateCharacter,
   onStartDm,
@@ -72,6 +79,8 @@ export default function AccountModal({
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [showPortraitPicker, setShowPortraitPicker] = useState(false);
+  const [editingBondTag, setEditingBondTag] = useState(false);
+  const [bondCustomInput, setBondCustomInput] = useState('');
   const [name, setName] = useState(character.name);
   const [handle, setHandle] = useState(character.handle);
   const [role, setRole] = useState(character.role);
@@ -94,7 +103,7 @@ export default function AccountModal({
     editing ? galleryPhotos : character.galleryPhotos ?? galleryPhotos,
   );
 
-  const tierInfo = getRelationshipTierInfo(relationshipScore);
+  const tierInfo = getRelationshipTierInfo(editing ? relationshipScore : character.relationshipScore);
   const accountPosts = posts.filter((p) => p.authorId === character.id);
 
   // Keyboard navigation for Lightbox
@@ -262,36 +271,81 @@ export default function AccountModal({
 
         {/* Scrollable Content */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 sm:space-y-6">
-          {/* Profile Identity */}
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-            <div className="flex items-start gap-4">
-              <div className="relative shrink-0">
-                <AvatarImage
-                  src={character.avatar}
-                  name={character.name}
-                  sizeClass="h-20 w-20 ring-2 ring-[#3D322B]"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPortraitPicker((v) => !v)}
-                  aria-label="Change profile picture"
-                  title="Change Profile Picture"
-                  className="absolute -bottom-1 -right-1 flex h-8 w-8 items-center justify-center rounded-full border border-[#3D322B] bg-[#201A16] text-[#FAF6F0] shadow-sm hover:bg-[#2E2621]"
-                >
-                  <Camera className="h-4 w-4" />
-                </button>
+          {/* Profile Identity + NPC Reactive Thought Bubble */}
+          <div className="space-y-3">
+            {!isPlayer && !character.isNewsAccount && (
+              <div
+                aria-label={`${character.name} thought bubble`}
+                className="relative flex items-start gap-2.5 pl-1"
+              >
+                {/* Trailing thought circles connecting toward avatar below */}
+                <div className="mt-4 flex flex-col items-center gap-1 shrink-0" aria-hidden="true">
+                  <span className="h-2.5 w-2.5 rounded-full border border-[#3D322B] bg-[#201A16]" />
+                  <span className="h-1.5 w-1.5 rounded-full border border-[#3D322B] bg-[#201A16] -ml-1.5" />
+                </div>
+
+                <div className="flex-1 rounded-2xl border border-amber-500/35 bg-[#201A16] px-3.5 py-2.5 shadow-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                      💭 Thinking right now
+                    </span>
+                    {onRefreshThought && (
+                      <button
+                        type="button"
+                        onClick={() => onRefreshThought(character.id)}
+                        disabled={isRefreshingThought}
+                        aria-label={`Refresh ${character.name}'s thought`}
+                        title="Refresh live thought based on your recent activity"
+                        className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-[#A89B8E] hover:bg-[#2E2621] hover:text-[#FAF6F0] disabled:opacity-50"
+                      >
+                        <RefreshCw
+                          className={`h-3 w-3 ${isRefreshingThought ? 'animate-spin text-amber-400' : ''}`}
+                        />
+                        <span>{isRefreshingThought ? 'Updating...' : 'Refresh'}</span>
+                      </button>
+                    )}
+                  </div>
+                  <p className="mt-1 text-xs italic leading-relaxed text-[#FAF6F0]">
+                    {isRefreshingThought && !character.thoughtBubble
+                      ? 'Processing what you just did...'
+                      : `“${
+                          character.thoughtBubble ||
+                          `Keeping an eye on your moves around here (${character.specialDynamic}).`
+                        }”`}
+                  </p>
+                </div>
               </div>
-              <div>
-                <h3 className="text-xl font-bold text-[#FAF6F0]">{character.name}</h3>
-                <p className="text-xs font-medium text-[#A89B8E]">
-                  {character.handle} · {character.role}
-                  {character.faction ? ` · ${character.faction}` : ''}
-                </p>
-                <p className="mt-2 max-w-md text-sm leading-relaxed text-[#D6C9BA]">
-                  {character.bio}
-                </p>
+            )}
+
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+              <div className="flex items-start gap-4">
+                <div className="relative shrink-0">
+                  <AvatarImage
+                    src={character.avatar}
+                    name={character.name}
+                    sizeClass="h-20 w-20 ring-2 ring-[#3D322B]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPortraitPicker((v) => !v)}
+                    aria-label="Change profile picture"
+                    title="Change Profile Picture"
+                    className="absolute -bottom-1 -right-1 flex h-8 w-8 items-center justify-center rounded-full border border-[#3D322B] bg-[#201A16] text-[#FAF6F0] shadow-sm hover:bg-[#2E2621]"
+                  >
+                    <Camera className="h-4 w-4" />
+                  </button>
+                </div>
+                <div>
+                  <h3 className="text-xl font-bold text-[#FAF6F0]">{character.name}</h3>
+                  <p className="text-xs font-medium text-[#A89B8E]">
+                    {character.handle} · {character.role}
+                    {character.faction ? ` · ${character.faction}` : ''}
+                  </p>
+                  <p className="mt-2 max-w-md text-sm leading-relaxed text-[#D6C9BA]">
+                    {character.bio}
+                  </p>
+                </div>
               </div>
-            </div>
 
             <div className="flex flex-wrap gap-2 shrink-0">
               {isPlayer && onOpenProfiles && (
@@ -354,6 +408,7 @@ export default function AccountModal({
                   )}
                 </button>
               )}
+            </div>
             </div>
           </div>
 
@@ -437,42 +492,39 @@ export default function AccountModal({
             </div>
           </div>
 
-          {/* Relationship Thresholds, Emoji & DM Intensity (for non-player) */}
+          {/* Unified Friendship Bar & Specific Bond Tag Selector (for non-player) */}
           {!isPlayer && (
-            <div className="rounded-xl border border-[#2E2621] bg-[#100D0B] p-4 space-y-3">
+            <div className="rounded-xl border border-[#2E2621] bg-[#100D0B] p-4 space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <p className="text-xs font-semibold text-[#A89B8E]">
-                    {getDynamicEmoji(character.specialDynamic)} Dynamic: {character.specialDynamic}
-                    {!character.isNewsAccount && ` · DM Intensity: ${dmFrequency.toUpperCase()}`}
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#A89B8E]">
+                    Unified Friendship Bar
                   </p>
                   <p className="mt-0.5 text-sm font-bold text-[#FAF6F0] tabular-nums">
-                    {tierInfo.emoji} {tierInfo.tierLabel} (
-                    {tierInfo.score >= 0 ? `+${tierInfo.score}` : tierInfo.score})
+                    🤝 Friendship: {tierInfo.friendshipPercent}% · {tierInfo.emoji} {tierInfo.tierLabel}
                   </p>
                 </div>
-                <p className="text-xs font-medium text-[#D6C9BA] tabular-nums">
-                  {tierInfo.nextTierLabel
-                    ? `${tierInfo.pointsToNextTier} pts to ${tierInfo.nextEmoji} ${tierInfo.nextTierLabel} (${tierInfo.nextThreshold! >= 0 ? `+${tierInfo.nextThreshold}` : tierInfo.nextThreshold})`
-                    : 'Highest Relationship Tier Reached'}
+                <p className="text-[11px] font-medium text-[#A89B8E] tabular-nums">
+                  Moves up to ±3% per major moment
+                  {!character.isNewsAccount && ` · DM: ${dmFrequency.toUpperCase()}`}
                 </p>
               </div>
 
-              {/* Progress Bar across -100 to +100 */}
+              {/* Unified 0% to 100% Friendship Bar (same bar regardless of bond type) */}
               <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#261F1A]">
                 <div
                   className={`h-full transition-all ${
-                    tierInfo.score >= 20
+                    tierInfo.friendshipPercent >= 60
                       ? 'bg-emerald-500'
-                      : tierInfo.score <= -20
+                      : tierInfo.friendshipPercent <= 35
                         ? 'bg-rose-500'
                         : 'bg-amber-400'
                   }`}
-                  style={{ width: `${Math.round(((tierInfo.score + 100) / 200) * 100)}%` }}
+                  style={{ width: `${tierInfo.friendshipPercent}%` }}
                 />
               </div>
 
-              {/* Exact Boundaries Legend with Emojis */}
+              {/* Unified Tier Milestones */}
               <div className="flex flex-wrap justify-between gap-2 text-[11px] text-[#A89B8E] tabular-nums">
                 {RELATIONSHIP_TIERS.map((t) => (
                   <span
@@ -481,9 +533,86 @@ export default function AccountModal({
                       tierInfo.tierLabel === t.label ? 'font-bold text-[#FAF6F0]' : ''
                     }
                   >
-                    {t.emoji} {t.min >= 0 ? `+${t.min}` : t.min} {t.label}
+                    {t.emoji} {relationshipScoreToPercent(t.min)}% {t.label}
                   </span>
                 ))}
+              </div>
+
+              {/* Dedicated Selectable Specific Bond Tag */}
+              <div className="border-t border-[#2E2621] pt-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#A89B8E]">
+                      <Tag className="h-3.5 w-3.5 text-amber-400" />
+                      Specific Bond Tag:
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-lg border border-amber-400/50 bg-amber-500/15 px-2.5 py-0.5 text-xs font-bold text-amber-200">
+                      <span>{getDynamicEmoji(character.specialDynamic)}</span>
+                      <span>{character.specialDynamic}</span>
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setEditingBondTag((v) => !v)}
+                    className="rounded-lg border border-[#3D322B] bg-[#201A16] px-2.5 py-1 text-[11px] font-semibold text-[#FAF6F0] hover:border-amber-400"
+                  >
+                    {editingBondTag ? 'Done' : 'Choose Bond Tag'}
+                  </button>
+                </div>
+
+                {editingBondTag && (
+                  <div className="space-y-2 rounded-xl border border-[#2E2621] bg-[#161210] p-3">
+                    <div className="flex flex-wrap gap-1.5">
+                      {SPECIAL_DYNAMICS.map((bond) => {
+                        const active = character.specialDynamic === bond;
+                        return (
+                          <button
+                            key={bond}
+                            type="button"
+                            onClick={() => {
+                              setSpecialDynamic(bond);
+                              onUpdateCharacter({ ...character, specialDynamic: bond });
+                              setEditingBondTag(false);
+                            }}
+                            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                              active
+                                ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                                : 'border-[#3D322B] bg-[#201A16] text-[#D6C9BA] hover:border-amber-400/60 hover:text-white'
+                            }`}
+                          >
+                            <span>{getDynamicEmoji(bond)}</span>
+                            <span>{bond}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="flex items-center gap-2 pt-1">
+                      <input
+                        type="text"
+                        value={bondCustomInput}
+                        onChange={(e) => setBondCustomInput(e.target.value)}
+                        placeholder="Or type your own custom bond tag (e.g. Childhood Promise)..."
+                        aria-label="Custom bond tag"
+                        className="min-w-0 flex-1 rounded-lg border border-[#3D322B] bg-[#100D0B] px-3 py-1.5 text-xs text-[#FAF6F0] placeholder:text-[#786B5E] focus:border-amber-400 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={!bondCustomInput.trim()}
+                        onClick={() => {
+                          const nextBond = bondCustomInput.trim();
+                          if (!nextBond) return;
+                          setSpecialDynamic(nextBond);
+                          onUpdateCharacter({ ...character, specialDynamic: nextBond });
+                          setBondCustomInput('');
+                          setEditingBondTag(false);
+                        }}
+                        className="rounded-lg bg-white px-3 py-1.5 text-xs font-bold text-zinc-950 hover:bg-zinc-200 disabled:opacity-40"
+                      >
+                        Set Tag
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -550,7 +679,7 @@ export default function AccountModal({
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
                       <label className="mb-1 block text-xs font-semibold text-[#D6C9BA]">
-                        Special Dynamic
+                        Specific Bond Tag
                       </label>
                       <select
                         value={
@@ -566,25 +695,25 @@ export default function AccountModal({
                             {getDynamicEmoji(d)} {d}
                           </option>
                         ))}
-                        <option value="__custom__">Custom Dynamic...</option>
+                        <option value="__custom__">Custom Bond Tag...</option>
                       </select>
                       {specialDynamic === '__custom__' && (
                         <input
                           type="text"
                           value={customDynamic}
                           onChange={(e) => setCustomDynamic(e.target.value)}
-                          placeholder="Enter custom dynamic..."
+                          placeholder="Enter custom bond tag..."
                           className="mt-2 w-full rounded-lg border border-[#3D322B] bg-[#161210] px-3 py-2 text-xs text-[#FAF6F0]"
                         />
                       )}
                     </div>
                     <div>
                       <label className="mb-1 block text-xs font-semibold text-[#D6C9BA] tabular-nums">
-                        Relationship Score ({tierInfo.emoji} {relationshipScore})
+                        Friendship Bar ({relationshipScoreToPercent(relationshipScore)}%)
                       </label>
                       <input
                         type="range"
-                        min={-100}
+                        min={0}
                         max={100}
                         value={relationshipScore}
                         onChange={(e) => setRelationshipScore(Number(e.target.value))}

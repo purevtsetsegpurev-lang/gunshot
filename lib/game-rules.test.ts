@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   advanceQuestProgress,
+  applyRelationshipPercentDelta,
   calculateRealisticFollowerGain,
   clampRelationship,
+  clampRelationshipPercentDelta,
   formatCompactNumber,
   getDynamicEmoji,
   getRelationshipTierInfo,
@@ -11,53 +13,88 @@ import {
   isSafeImageUrl,
   parseActivitySegments,
   pickNpcForAutonomousDm,
+  relationshipScoreToPercent,
+  SPECIAL_DYNAMICS,
 } from './game-rules';
 import { HP_CHARACTERS, HP_INITIAL_POSTS, HP_INITIAL_STORIES } from './data/hp-story';
-import { PREBUILT_UNIVERSES } from './data/universes';
+import { PREBUILT_UNIVERSES, createInitialGameState } from './data/universes';
 import { CURATED_SCENE_PINS, pickBestCuratedScene } from './server/pinterest-photos';
 import type { StoryAct } from './types';
 
-test('relationship thresholds, emojis, and points remaining calculate accurately', () => {
-  const nemesis = getRelationshipTierInfo(-100);
-  assert.equal(nemesis.tierLabel, 'Arch-Nemesis');
-  assert.equal(nemesis.emoji, '💀');
-  assert.equal(nemesis.nextTierLabel, 'Rival');
-  assert.equal(nemesis.pointsToNextTier, 41);
+test('unified friendship bar starts at 0 (0% Stranger), scales 0-100%, enforces ±3% situational cap, and initializes all relationships to 0', () => {
+  const stranger = getRelationshipTierInfo(0);
+  assert.equal(stranger.tierLabel, 'Stranger');
+  assert.equal(stranger.emoji, '👋');
+  assert.equal(stranger.friendshipPercent, 0);
+  assert.equal(stranger.nextTierLabel, 'Acquaintance');
+  assert.equal(stranger.pointsToNextTier, 15);
 
-  const rival = getRelationshipTierInfo(-59);
-  assert.equal(rival.tierLabel, 'Rival');
-  assert.equal(rival.emoji, '⚔️');
-  assert.equal(rival.nextTierLabel, 'Acquaintance');
-  assert.equal(rival.pointsToNextTier, 40);
-
-  const acquaintance = getRelationshipTierInfo(0);
+  const acquaintance = getRelationshipTierInfo(15);
   assert.equal(acquaintance.tierLabel, 'Acquaintance');
-  assert.equal(acquaintance.emoji, '👋');
-  assert.equal(acquaintance.nextTierLabel, 'Ally');
+  assert.equal(acquaintance.emoji, '🙂');
+  assert.equal(acquaintance.friendshipPercent, 15);
+  assert.equal(acquaintance.nextTierLabel, 'Close');
   assert.equal(acquaintance.pointsToNextTier, 20);
 
-  const ally = getRelationshipTierInfo(20);
-  assert.equal(ally.tierLabel, 'Ally');
-  assert.equal(ally.emoji, '🤝');
-  assert.equal(ally.nextTierLabel, 'Bestie');
-  assert.equal(ally.pointsToNextTier, 35);
+  const close = getRelationshipTierInfo(35);
+  assert.equal(close.tierLabel, 'Close');
+  assert.equal(close.emoji, '🤝');
+  assert.equal(close.friendshipPercent, 35);
+  assert.equal(close.nextTierLabel, 'Trusted');
+  assert.equal(close.pointsToNextTier, 25);
 
-  const bestie = getRelationshipTierInfo(55);
-  assert.equal(bestie.tierLabel, 'Bestie');
-  assert.equal(bestie.emoji, '✨');
-  assert.equal(bestie.nextTierLabel, 'Crush / Partner');
-  assert.equal(bestie.pointsToNextTier, 30);
+  const trusted = getRelationshipTierInfo(60);
+  assert.equal(trusted.tierLabel, 'Trusted');
+  assert.equal(trusted.emoji, '✨');
+  assert.equal(trusted.friendshipPercent, 60);
+  assert.equal(trusted.nextTierLabel, 'Unbreakable');
+  assert.equal(trusted.pointsToNextTier, 25);
 
-  const partner = getRelationshipTierInfo(85);
-  assert.equal(partner.tierLabel, 'Crush / Partner');
-  assert.equal(partner.emoji, '❤️‍🔥');
-  assert.equal(partner.nextTierLabel, null);
-  assert.equal(partner.pointsToNextTier, 0);
+  const unbreakable = getRelationshipTierInfo(85);
+  assert.equal(unbreakable.tierLabel, 'Unbreakable');
+  assert.equal(unbreakable.emoji, '🌟');
+  assert.equal(unbreakable.nextTierLabel, null);
+  assert.equal(unbreakable.pointsToNextTier, 0);
+  assert.equal(relationshipScoreToPercent(100), 100);
+  assert.equal(relationshipScoreToPercent(0), 0);
 
+  // Strict ±3% cap per situation
+  assert.equal(clampRelationshipPercentDelta(12), 3);
+  assert.equal(clampRelationshipPercentDelta(-9), -3);
+  assert.equal(clampRelationshipPercentDelta(2.4), 2);
+  assert.equal(clampRelationshipPercentDelta(-1.2), -1);
+  assert.equal(clampRelationshipPercentDelta(0), 0);
+
+  // Applying +3% from 0% (score 0) yields 3% (score 3), applying -3% from 10% yields 7%
+  const up = applyRelationshipPercentDelta(0, 10);
+  assert.equal(up.nextScore, 3);
+  assert.equal(up.appliedPercentDelta, 3);
+  assert.equal(up.nextPercent, 3);
+
+  const down = applyRelationshipPercentDelta(10, -10);
+  assert.equal(down.nextScore, 7);
+  assert.equal(down.appliedPercentDelta, -3);
+  assert.equal(down.nextPercent, 7);
+
+  // All relationships automatically start at 0 at the beginning of a game
+  const initialGs = createInitialGameState({
+    universe: PREBUILT_UNIVERSES[0],
+    gameMode: 'goal',
+  });
+  assert.ok(initialGs.characters.length > 0);
+  for (const c of initialGs.characters) {
+    assert.equal(c.relationshipScore, 0, `Character ${c.name} should start at 0 relationshipScore`);
+  }
+
+  // Bond tags remain distinct from unified Friendship Bar
+  assert.ok(SPECIAL_DYNAMICS.includes('Crush'));
+  assert.ok(SPECIAL_DYNAMICS.includes('Found Family'));
+  assert.ok(SPECIAL_DYNAMICS.includes('Situationship'));
   assert.equal(getDynamicEmoji('Enemies'), '🔥');
   assert.equal(getDynamicEmoji('Mentor'), '🦉');
+  assert.equal(getDynamicEmoji('Crush'), '💗');
   assert.equal(clampRelationship(140), 100);
-  assert.equal(clampRelationship(-250), -100);
+  assert.equal(clampRelationship(-250), 0);
 });
 
 test('DM intensity weighting prioritizes high-frequency non-news unblocked NPCs', () => {

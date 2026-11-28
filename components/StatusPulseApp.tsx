@@ -28,8 +28,9 @@ import { getApiHeaders } from '@/lib/api-client';
 import ApiKeySettingsModal from './ApiKeySettingsModal';
 import {
   advanceQuestProgress,
+  applyRelationshipPercentDelta,
   calculateRealisticFollowerGain,
-  clampRelationship,
+  clampRelationshipPercentDelta,
   formatCompactNumber,
   getDynamicEmoji,
   getRelationshipTierInfo,
@@ -85,8 +86,15 @@ const EMPTY_PROFILE_STORE: ProfileStoreState = {
 };
 
 function migrateSavedRun(raw: GameState): GameState {
+  const isFreshDay1 =
+    (raw.dayNumber ?? 1) === 1 &&
+    (raw.completedActivitiesCount ?? 0) === 0 &&
+    (!Array.isArray(raw.dmThreads) || raw.dmThreads.length === 0) &&
+    !(raw.posts ?? []).some((p) => p.authorId === 'player' || p.authorId === raw.player?.id);
+
   return {
     ...raw,
+    version: 3,
     player: {
       ...raw.player,
       dmFrequency: raw.player.dmFrequency ?? 'medium',
@@ -101,21 +109,30 @@ function migrateSavedRun(raw: GameState): GameState {
               'https://i.pinimg.com/736x/f5/37/64/f537641d4ef73df08eefb55aaad6fede.jpg',
             ],
     },
-    characters: (raw.characters ?? []).map((c) => ({
-      ...c,
-      dmFrequency: c.dmFrequency ?? (c.isNewsAccount ? 'low' : 'medium'),
-      isBlocked: Boolean(c.isBlocked),
-      galleryPhotos:
-        Array.isArray(c.galleryPhotos) && c.galleryPhotos.length > 0
-          ? c.galleryPhotos
-          : [
-              'https://i.pinimg.com/736x/48/a6/9e/48a69e3a2bb373e86aa21370fa83ed84.jpg',
-              'https://i.pinimg.com/736x/77/03/6c/77036c43c54f0fe9d6e5f39390775ee6.jpg',
-              'https://i.pinimg.com/originals/c2/f7/c6/c2f7c6a82f34bb3f3c9c96682e992687.jpg',
-              'https://i.pinimg.com/736x/7c/34/49/7c34491a3250a393813b5d42c6583ad8.jpg',
-              'https://i.pinimg.com/736x/f5/37/64/f537641d4ef73df08eefb55aaad6fede.jpg',
-            ],
-    })),
+    characters: (raw.characters ?? []).map((c) => {
+      let nextRelScore = Number(c.relationshipScore) || 0;
+      if ((raw.version ?? 1) < 3) {
+        nextRelScore = isFreshDay1 ? 0 : Math.max(0, Math.min(100, Math.round(nextRelScore)));
+      } else {
+        nextRelScore = Math.max(0, Math.min(100, Math.round(nextRelScore)));
+      }
+      return {
+        ...c,
+        relationshipScore: nextRelScore,
+        dmFrequency: c.dmFrequency ?? (c.isNewsAccount ? 'low' : 'medium'),
+        isBlocked: Boolean(c.isBlocked),
+        galleryPhotos:
+          Array.isArray(c.galleryPhotos) && c.galleryPhotos.length > 0
+            ? c.galleryPhotos
+            : [
+                'https://i.pinimg.com/736x/48/a6/9e/48a69e3a2bb373e86aa21370fa83ed84.jpg',
+                'https://i.pinimg.com/736x/77/03/6c/77036c43c54f0fe9d6e5f39390775ee6.jpg',
+                'https://i.pinimg.com/originals/c2/f7/c6/c2f7c6a82f34bb3f3c9c96682e992687.jpg',
+                'https://i.pinimg.com/736x/7c/34/49/7c34491a3250a393813b5d42c6583ad8.jpg',
+                'https://i.pinimg.com/736x/f5/37/64/f537641d4ef73df08eefb55aaad6fede.jpg',
+              ],
+      };
+    }),
     dmThreads: Array.isArray(raw.dmThreads) ? raw.dmThreads : [],
     activityHistory: Array.isArray(raw.activityHistory) ? raw.activityHistory : [],
     notifications: Array.isArray(raw.notifications) ? raw.notifications : [],
@@ -139,6 +156,8 @@ export default function StatusPulseApp() {
   const [profileSwitcherOpen, setProfileSwitcherOpen] = useState(false);
   const [isAdvancingDay, setIsAdvancingDay] = useState(false);
   const [isPulsingLive, setIsPulsingLive] = useState(false);
+  const [replyingPostIds, setReplyingPostIds] = useState<string[]>([]);
+  const [refreshingThoughtCharId, setRefreshingThoughtCharId] = useState<string | null>(null);
   const [showApiKeySettings, setShowApiKeySettings] = useState(false);
   const [toasts, setToasts] = useState<NotificationToast[]>([]);
 
@@ -158,6 +177,8 @@ export default function StatusPulseApp() {
   const isApplyingCloudRunRef = useRef<boolean>(false);
   const syncInFlightRef = useRef<Promise<boolean> | null>(null);
   const pendingImmediateSyncRef = useRef<boolean>(false);
+  const recentPlayerActionsRef = useRef<string[]>([]);
+  const lastPlayerActionAtRef = useRef<string>('');
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastCloudCheckAtRef = useRef<number>(0);
   const isApplyingCloudRef = useRef<boolean>(false);
@@ -383,6 +404,9 @@ export default function StatusPulseApp() {
         updatedAt: fromCloud && currentStore.updatedAt ? currentStore.updatedAt : nowIso,
       };
       profileStoreRef.current = nextStore;
+      setProfileStore(nextStore);
+      savedRunRef.current = updated;
+      setSavedRun(updated);
       localStorage.setItem(STORAGE_KEY_PROFILES, JSON.stringify(nextStore));
       if (!fromCloud) {
         hasDirtyLocalChangesRef.current = true;
@@ -429,18 +453,28 @@ export default function StatusPulseApp() {
 
     const activeId = baseStore.activeProfileId || 'default-profile';
     const existing = baseStore.profiles.find((p) => p.id === activeId);
-    const updatedAt = liveRun.updatedAt || existing?.updatedAt || new Date().toISOString();
+    const nowIso = new Date().toISOString();
+    const updatedAt = hasDirtyLocalChangesRef.current
+      ? nowIso
+      : liveRun.updatedAt || existing?.updatedAt || nowIso;
     const updatedProfile: SaveProfile = {
       id: activeId,
       name: existing?.name || liveRun.player.name || 'Player Profile',
       updatedAt,
       gameState: { ...liveRun, updatedAt },
     };
+    const storeUpdatedAt =
+      hasDirtyLocalChangesRef.current || !baseStore.updatedAt
+        ? updatedAt
+        : Math.max(Date.parse(baseStore.updatedAt) || 0, Date.parse(updatedAt) || 0) ===
+            (Date.parse(updatedAt) || 0)
+          ? updatedAt
+          : baseStore.updatedAt;
     return {
       ...baseStore,
       activeProfileId: activeId,
       profiles: upsertProfileInList(baseStore.profiles, updatedProfile),
-      updatedAt: baseStore.updatedAt || updatedAt,
+      updatedAt: storeUpdatedAt,
     };
   }, []);
 
@@ -1275,9 +1309,15 @@ export default function StatusPulseApp() {
     pushToast('Universe Created', `${universe.name} is ready to play.`, 'positive');
   };
 
+  const recordPlayerAction = useCallback((summary: string) => {
+    lastPlayerActionAtRef.current = new Date().toISOString();
+    recentPlayerActionsRef.current = [summary, ...recentPlayerActionsRef.current].slice(0, 12);
+  }, []);
+
   // Publish Feed Post -> calls /api/ai/post-reactions
   const handlePublishPost = async (content: string, image?: string) => {
     if (!gameState) return;
+    recordPlayerAction(`Published feed post: "${content.slice(0, 100)}"`);
     const currentAct = gameState.acts.find((a) => a.actNumber === gameState.currentActNumber);
     const res = await fetch('/api/ai/post-reactions', {
       method: 'POST',
@@ -1323,6 +1363,8 @@ export default function StatusPulseApp() {
       followerDelta,
     };
 
+    const newsWires = gameState.characters.filter((c) => c.isNewsAccount && !c.isBlocked);
+    const fallbackWire = newsWires[0];
     const extraLeakPost: FeedPost | null = data.newsLeak
       ? {
           id: `leak-${Date.now()}`,
@@ -1336,7 +1378,23 @@ export default function StatusPulseApp() {
           isLikedByPlayer: false,
           comments: data.newsLeak.comments ?? [],
         }
-      : null;
+      : fallbackWire
+        ? {
+            id: `leak-auto-${Date.now()}`,
+            authorId: fallbackWire.id,
+            isLeak: true,
+            leakHeadline: `CAMPUS WATCH: ${gameState.player.name} Draws Eyes Across ${activeUniverse.name}`,
+            content: `SPOTTED: ${gameState.player.name} (${gameState.player.handle}) just dropped a new update${image ? ' with photo evidence' : ''}: "${content.slice(0, 120)}". Half the corridors are already dissecting what this means.`,
+            timestamp: 'Just now',
+            dayNumber: gameState.dayNumber,
+            likes: Math.floor(190 + Math.random() * 480),
+            isLikedByPlayer: false,
+            comments: (data.comments ?? []).slice(0, 3).map((c: FeedPost['comments'][number], idx: number) => ({
+              ...c,
+              id: `auto-leak-cmt-${Date.now()}-${idx}`,
+            })),
+          }
+        : null;
 
     pendingImmediateSyncRef.current = true;
     setGameState((prev) => {
@@ -1407,6 +1465,49 @@ export default function StatusPulseApp() {
         );
       }
 
+      const thoughtTimestamp = new Date().toISOString();
+      const thoughtMap = new Map<string, string>();
+      for (const tu of (data.thoughtUpdates ?? []) as Array<{ characterId: string; thought: string }>) {
+        if (tu?.characterId && tu?.thought?.trim()) {
+          thoughtMap.set(tu.characterId, tu.thought.trim());
+        }
+      }
+      const relMap = new Map<string, number>();
+      for (const rc of (data.relationshipChanges ?? []) as Array<{ characterId: string; delta: number }>) {
+        const clamped = clampRelationshipPercentDelta(rc?.delta ?? 0);
+        if (rc?.characterId && clamped !== 0) {
+          relMap.set(rc.characterId, clamped);
+        }
+      }
+
+      const nextCharacters = prev.characters.map((c) => {
+        const deltaPct = relMap.get(c.id);
+        const thought = thoughtMap.get(c.id);
+        if (!deltaPct && !thought) return c;
+        let nextScore = c.relationshipScore;
+        if (deltaPct) {
+          const applied = applyRelationshipPercentDelta(c.relationshipScore, deltaPct);
+          nextScore = applied.nextScore;
+          if (applied.appliedPercentDelta !== 0) {
+            newNotifs.push(
+              makeNotification({
+                category: 'relationship',
+                title: `${c.name} ${applied.appliedPercentDelta > 0 ? `+${applied.appliedPercentDelta}%` : `${applied.appliedPercentDelta}%`} Friendship`,
+                body: `Reacted to your post. Friendship is now ${applied.nextPercent}%.`,
+                dayNumber: prev.dayNumber,
+                relatedCharacterId: c.id,
+                relatedPostId: newPost.id,
+              }),
+            );
+          }
+        }
+        return {
+          ...c,
+          relationshipScore: nextScore,
+          ...(thought ? { thoughtBubble: thought, thoughtUpdatedAt: thoughtTimestamp } : {}),
+        };
+      });
+
       const updatedState: GameState = {
         ...prev,
         player: {
@@ -1414,6 +1515,7 @@ export default function StatusPulseApp() {
           followers: prev.player.followers + followerDelta,
           reputation: Math.max(0, Math.min(100, prev.player.reputation + (data.repDelta || 1))),
         },
+        characters: nextCharacters,
         posts: nextPosts,
         dmThreads: nextThreads,
         notifications: [...newNotifs, ...prev.notifications].slice(0, 60),
@@ -1470,7 +1572,10 @@ export default function StatusPulseApp() {
 
     const relDeltas: Record<string, number> = {};
     for (const item of data.relationshipChanges ?? []) {
-      relDeltas[item.characterId] = item.delta;
+      const clamped = clampRelationshipPercentDelta(item.delta);
+      if (clamped !== 0) {
+        relDeltas[item.characterId] = clamped;
+      }
     }
 
     return {
@@ -1482,6 +1587,7 @@ export default function StatusPulseApp() {
       summary: data.summary ?? '',
       repDelta: data.repDelta ?? 3,
       relationshipDeltas: relDeltas,
+      thoughtUpdates: Array.isArray(data.thoughtUpdates) ? data.thoughtUpdates : [],
       leakHeadline: data.leakHeadline ?? 'BREAKING: Secret Campus Sighting',
       leakPostBody: data.leakPostBody ?? data.summary ?? '',
       leakAuthorId: data.leakAuthorId,
@@ -1489,8 +1595,9 @@ export default function StatusPulseApp() {
     };
   };
 
-  // Finalizing Activity updates Reputation & Relationships, records Activity History, and leaks ONLY through Anonymous News Accounts
+  // Finalizing Activity updates Reputation & Unified Friendship (+/-3% max), records thoughts & Activity History, and leaks ONLY through Anonymous News Accounts
   const handleFinalizeActivity = (draft: ActivityDraft) => {
+    recordPlayerAction(`Activity (${draft.timeSetting}): ${draft.summary.slice(0, 100)}`);
     pendingImmediateSyncRef.current = true;
     setGameState((prev) => {
       if (!prev) return prev;
@@ -1536,23 +1643,39 @@ export default function StatusPulseApp() {
         leakAuthorId: leakAuthor.id,
       };
 
+      const thoughtTimestamp = new Date().toISOString();
+      const thoughtMap = new Map<string, string>();
+      for (const tu of draft.thoughtUpdates ?? []) {
+        if (tu?.characterId && tu?.thought?.trim()) {
+          thoughtMap.set(tu.characterId, tu.thought.trim());
+        }
+      }
+
       const shiftNotifs: AppNotification[] = [];
       const nextCharacters = prev.characters.map((c) => {
-        const delta = draft.relationshipDeltas[c.id];
-        if (!delta) return c;
-        const nextScore = clampRelationship(c.relationshipScore + delta);
-        shiftNotifs.push(
-          makeNotification({
-            category: 'relationship',
-            title: `${c.name} ${delta > 0 ? `+${delta}` : delta} relationship`,
-            body: `Following "${draft.timeSetting}", your standing with ${c.name} is now ${nextScore}.`,
-            dayNumber: prev.dayNumber,
-            relatedCharacterId: c.id,
-          }),
-        );
+        const deltaPct = draft.relationshipDeltas[c.id];
+        const nextThought = thoughtMap.get(c.id);
+        if (!deltaPct && !nextThought) return c;
+        let nextScore = c.relationshipScore;
+        if (deltaPct) {
+          const applied = applyRelationshipPercentDelta(c.relationshipScore, deltaPct);
+          nextScore = applied.nextScore;
+          if (applied.appliedPercentDelta !== 0) {
+            shiftNotifs.push(
+              makeNotification({
+                category: 'relationship',
+                title: `${c.name} ${applied.appliedPercentDelta > 0 ? `+${applied.appliedPercentDelta}%` : `${applied.appliedPercentDelta}%`} Friendship`,
+                body: `Following "${draft.timeSetting}", your friendship with ${c.name} is now ${applied.nextPercent}%.`,
+                dayNumber: prev.dayNumber,
+                relatedCharacterId: c.id,
+              }),
+            );
+          }
+        }
         return {
           ...c,
           relationshipScore: nextScore,
+          ...(nextThought ? { thoughtBubble: nextThought, thoughtUpdatedAt: thoughtTimestamp } : {}),
         };
       });
 
@@ -1598,6 +1721,13 @@ export default function StatusPulseApp() {
   };
 
   const handleToggleLike = (postId: string) => {
+    const likedPost = gameState?.posts.find((p) => p.id === postId);
+    if (likedPost && !likedPost.isLikedByPlayer) {
+      const author = gameState?.characters.find((c) => c.id === likedPost.authorId);
+      recordPlayerAction(
+        `Liked post by ${author?.name ?? likedPost.authorId}: "${likedPost.content.slice(0, 70)}"`,
+      );
+    }
     setGameState((prev) => {
       if (!prev) return prev;
       let likedNow = false;
@@ -1616,11 +1746,20 @@ export default function StatusPulseApp() {
     });
   };
 
-  const handleReplyToPost = async (postId: string, text: string, replyToHandle?: string) => {
+  const handleReplyToPost = async (
+    postId: string,
+    text: string,
+    replyToHandle?: string,
+    image?: string,
+  ) => {
     let targetPost: FeedPost | undefined;
-    let localPlayer = gameState?.player;
-    let localChars = gameState?.characters;
-    let localUniverse = activeUniverse;
+    const localPlayer = gameState?.player;
+    const localChars = gameState?.characters;
+    const localUniverse = activeUniverse;
+
+    recordPlayerAction(
+      `Commented${replyToHandle ? ` to ${replyToHandle}` : ''}${image ? ' [with photo]' : ''}: "${text.slice(0, 90)}"`,
+    );
 
     setGameState((prev) => {
       if (!prev) return prev;
@@ -1635,6 +1774,7 @@ export default function StatusPulseApp() {
               id: `cmt-player-${Date.now()}`,
               authorId: prev.player.id,
               text,
+              ...(image ? { image } : {}),
               timestamp: 'Just now',
               replyToHandle,
               likes: 1,
@@ -1647,6 +1787,7 @@ export default function StatusPulseApp() {
 
     if (!targetPost || !localPlayer || !localChars) return;
 
+    setReplyingPostIds((prev) => (prev.includes(postId) ? prev : [...prev, postId]));
     try {
       const currentAct = gameState?.acts.find((a) => a.actNumber === gameState?.currentActNumber);
       const res = await fetch('/api/ai/thread-reply', {
@@ -1657,32 +1798,120 @@ export default function StatusPulseApp() {
           universeSetting: localUniverse.setting,
           player: localPlayer,
           postContent: targetPost.content,
+          postAuthorId: targetPost.authorId,
+          replyToHandle,
           existingComments: targetPost.comments,
           playerCommentText: text,
+          hasImage: Boolean(image),
           characters: localChars,
           currentActTitle: currentAct ? `Act ${currentAct.actNumber}: ${currentAct.title}` : undefined,
         }),
       });
       const data = await res.json();
       if (res.ok && Array.isArray(data.comments) && data.comments.length > 0) {
+        pendingImmediateSyncRef.current = true;
+        const thoughtTimestamp = new Date().toISOString();
+        const thoughtMap = new Map<string, string>();
+        for (const tu of (data.thoughtUpdates ?? []) as Array<{ characterId: string; thought: string }>) {
+          if (tu?.characterId && tu?.thought?.trim()) {
+            thoughtMap.set(tu.characterId, tu.thought.trim());
+          }
+        }
+        const relMap = new Map<string, number>();
+        for (const rc of (data.relationshipChanges ?? []) as Array<{ characterId: string; delta: number }>) {
+          const clamped = clampRelationshipPercentDelta(rc?.delta ?? 0);
+          if (rc?.characterId && clamped !== 0) {
+            relMap.set(rc.characterId, clamped);
+          }
+        }
+
         setGameState((prev) => {
           if (!prev) return prev;
-          const posts = prev.posts.map((p) => {
+          let posts = prev.posts.map((p) => {
             if (p.id !== postId) return p;
             return {
               ...p,
               comments: [...p.comments, ...data.comments],
             };
           });
-          return { ...prev, posts };
+          const shiftNotifs: AppNotification[] = [];
+
+          if (data.gossipLeak?.headline && data.gossipLeak?.content) {
+            const wire =
+              prev.characters.find((c) => c.id === data.gossipLeak.authorId && c.isNewsAccount) ??
+              prev.characters.find((c) => c.isNewsAccount && !c.isBlocked);
+            if (wire) {
+              const gossipPost: FeedPost = {
+                id: `leak-cmt-${Date.now()}`,
+                authorId: wire.id,
+                isLeak: true,
+                leakHeadline: data.gossipLeak.headline,
+                content: data.gossipLeak.content,
+                timestamp: 'Just now',
+                dayNumber: prev.dayNumber,
+                likes: Math.floor(180 + Math.random() * 520),
+                isLikedByPlayer: false,
+                comments: Array.isArray(data.gossipLeak.comments) ? data.gossipLeak.comments : [],
+              };
+              posts = [gossipPost, ...posts];
+              shiftNotifs.push(
+                makeNotification({
+                  category: 'leak',
+                  title: gossipPost.leakHeadline || `${wire.name} Gossip Update`,
+                  body: gossipPost.content.slice(0, 140),
+                  dayNumber: prev.dayNumber,
+                  relatedCharacterId: wire.id,
+                  relatedPostId: gossipPost.id,
+                }),
+              );
+            }
+          }
+
+          const characters = prev.characters.map((c) => {
+            const deltaPct = relMap.get(c.id);
+            const thought = thoughtMap.get(c.id);
+            if (!deltaPct && !thought) return c;
+            let nextScore = c.relationshipScore;
+            if (deltaPct) {
+              const applied = applyRelationshipPercentDelta(c.relationshipScore, deltaPct);
+              nextScore = applied.nextScore;
+              if (applied.appliedPercentDelta !== 0) {
+                shiftNotifs.push(
+                  makeNotification({
+                    category: 'relationship',
+                    title: `${c.name} ${applied.appliedPercentDelta > 0 ? `+${applied.appliedPercentDelta}%` : `${applied.appliedPercentDelta}%`} Friendship`,
+                    body: `Reacted to your comment. Friendship is now ${applied.nextPercent}%.`,
+                    dayNumber: prev.dayNumber,
+                    relatedCharacterId: c.id,
+                    relatedPostId: postId,
+                  }),
+                );
+              }
+            }
+            return {
+              ...c,
+              relationshipScore: nextScore,
+              ...(thought ? { thoughtBubble: thought, thoughtUpdatedAt: thoughtTimestamp } : {}),
+            };
+          });
+          return {
+            ...prev,
+            posts,
+            characters,
+            notifications: [...shiftNotifs, ...prev.notifications].slice(0, 60),
+          };
         });
       }
     } catch {
       // Graceful fallback
+    } finally {
+      setReplyingPostIds((prev) => prev.filter((id) => id !== postId));
     }
   };
 
   const handleShareStory = (image: string, caption: string) => {
+    recordPlayerAction(`Shared story: "${caption.slice(0, 80)}"`);
+    pendingImmediateSyncRef.current = true;
     setGameState((prev) => {
       if (!prev) return prev;
       const newStory = {
@@ -1693,12 +1922,41 @@ export default function StatusPulseApp() {
         timestamp: 'Just now',
         viewedByPlayer: true,
       };
+      const gossipWire = prev.characters.find((c) => c.isNewsAccount && !c.isBlocked);
+      const nonNews = prev.characters.filter((c) => !c.isNewsAccount && !c.isBlocked);
+      const nextPosts = gossipWire
+        ? [
+            {
+              id: `leak-story-${Date.now()}`,
+              authorId: gossipWire.id,
+              isLeak: true,
+              leakHeadline: `STORY WATCH: ${prev.player.name} Drops New Story Snapshot`,
+              content: `SPOTTED ON STORIES: ${prev.player.name} (${prev.player.handle}) just posted a new story—"${caption}". Our campus sources say certain people already screenshotted it within ten seconds.`,
+              timestamp: 'Just now',
+              dayNumber: prev.dayNumber,
+              likes: Math.floor(175 + Math.random() * 420),
+              isLikedByPlayer: false,
+              comments: nonNews.slice(0, 2).map((c, idx) => ({
+                id: `story-leak-cmt-${Date.now()}-${idx}`,
+                authorId: c.id,
+                text:
+                  idx === 0
+                    ? `Wait I literally just saw ${prev.player.handle}'s story too, the timing is wild.`
+                    : `Why does ${gossipWire.handle} screenshot every single story before the ink even dries?`,
+                timestamp: 'Just now',
+                likes: Math.floor(15 + Math.random() * 75),
+              })),
+            },
+            ...prev.posts,
+          ]
+        : prev.posts;
+
       return applyQuestAction(
-        { ...prev, stories: [newStory, ...prev.stories] },
+        { ...prev, stories: [newStory, ...prev.stories], posts: nextPosts },
         'story',
       );
     });
-    pushToast('Story Shared', 'Your Story is live at the top of the feed.', 'positive');
+    pushToast('Story Shared', 'Your Story is live and anonymous gossip wires took notice.', 'positive');
   };
 
   const handleOpenStory = (storyId: string) => {
@@ -1735,7 +1993,7 @@ export default function StatusPulseApp() {
     });
   };
 
-  const handleSendDm = async (characterId: string, text: string) => {
+  const handleSendDm = async (characterId: string, text: string, image?: string) => {
     if (!gameState) return;
     const recipient = gameState.characters.find((c) => c.id === characterId);
     if (!recipient) return;
@@ -1748,9 +2006,14 @@ export default function StatusPulseApp() {
       id: `dm-p-${Date.now()}`,
       senderId: gameState.player.id,
       text,
+      ...(image ? { image } : {}),
       timestamp: 'Just now',
       isFromPlayer: true,
     };
+
+    recordPlayerAction(
+      `Sent DM${image ? ' [with photo]' : ''} to ${recipient.name}: "${text.slice(0, 90)}"`,
+    );
 
     // Optimistically add player's message and add contact if not yet in dmThreads
     pendingImmediateSyncRef.current = true;
@@ -1780,6 +2043,7 @@ export default function StatusPulseApp() {
         recipient,
         history: existingThread?.messages ?? [],
         userMessage: text,
+        hasImage: Boolean(image),
         currentActTitle:
           gameState.gameMode === 'goal' && currentAct
             ? `Act ${currentAct.actNumber}: ${currentAct.title}`
@@ -1800,6 +2064,9 @@ export default function StatusPulseApp() {
     };
 
     pendingImmediateSyncRef.current = true;
+    const thoughtTimestamp = new Date().toISOString();
+    const nextThought = typeof data.thoughtBubble === 'string' ? data.thoughtBubble.trim() : '';
+
     setGameState((prev) => {
       if (!prev) return prev;
       const dmThreads = prev.dmThreads.map((t) =>
@@ -1807,27 +2074,74 @@ export default function StatusPulseApp() {
           ? { ...t, messages: [...t.messages, npcMsg] }
           : t,
       );
-      const relDelta = data.relationshipDelta || 2;
-      const characters = prev.characters.map((c) =>
-        c.id === characterId
-          ? {
-              ...c,
-              relationshipScore: clampRelationship(c.relationshipScore + relDelta),
-            }
-          : c,
-      );
-      const notif = makeNotification({
-        category: 'dm',
-        title: `DM from ${recipient.name}`,
-        body: data.replyText,
-        dayNumber: prev.dayNumber,
-        relatedCharacterId: recipient.id,
+      const rawPctDelta = clampRelationshipPercentDelta(data.relationshipDelta ?? 0);
+      const characters = prev.characters.map((c) => {
+        if (c.id !== characterId) return c;
+        const applied = applyRelationshipPercentDelta(c.relationshipScore, rawPctDelta);
+        return {
+          ...c,
+          relationshipScore: applied.nextScore,
+          ...(nextThought ? { thoughtBubble: nextThought, thoughtUpdatedAt: thoughtTimestamp } : {}),
+        };
       });
+      const newNotifs: AppNotification[] = [
+        makeNotification({
+          category: 'dm',
+          title: `DM from ${recipient.name}`,
+          body: data.replyText,
+          dayNumber: prev.dayNumber,
+          relatedCharacterId: recipient.id,
+        }),
+      ];
+
+      let nextPosts = prev.posts;
+      if (data.gossipLeak?.headline && data.gossipLeak?.content) {
+        const wire = prev.characters.find((c) => c.isNewsAccount && !c.isBlocked);
+        if (wire) {
+          const nonNews = prev.characters.filter(
+            (c) => !c.isNewsAccount && !c.isBlocked && c.id !== recipient.id,
+          );
+          const dmLeakPost: FeedPost = {
+            id: `leak-dm-${Date.now()}`,
+            authorId: wire.id,
+            isLeak: true,
+            leakHeadline: data.gossipLeak.headline,
+            content: data.gossipLeak.content,
+            timestamp: 'Just now',
+            dayNumber: prev.dayNumber,
+            likes: Math.floor(210 + Math.random() * 540),
+            isLikedByPlayer: false,
+            comments: nonNews.slice(0, 2).map((c, idx) => ({
+              id: `dm-leak-cmt-${Date.now()}-${idx}`,
+              authorId: c.id,
+              text:
+                idx === 0
+                  ? `Wait ${prev.player.handle} and ${recipient.handle}?? Somebody spill the rest immediately.`
+                  : `${wire.handle} really has ears in every corridor at this castle.`,
+              timestamp: 'Just now',
+              likes: Math.floor(18 + Math.random() * 90),
+            })),
+          };
+          nextPosts = [dmLeakPost, ...nextPosts];
+          newNotifs.push(
+            makeNotification({
+              category: 'leak',
+              title: dmLeakPost.leakHeadline || `${wire.name} Blind Item`,
+              body: dmLeakPost.content.slice(0, 140),
+              dayNumber: prev.dayNumber,
+              relatedCharacterId: wire.id,
+              relatedPostId: dmLeakPost.id,
+            }),
+          );
+        }
+      }
+
       return {
         ...prev,
+        posts: nextPosts,
         dmThreads,
         characters,
-        notifications: [notif, ...prev.notifications].slice(0, 60),
+        notifications: [...newNotifs, ...prev.notifications].slice(0, 60),
       };
     });
   };
@@ -1860,6 +2174,7 @@ export default function StatusPulseApp() {
           player: gameState.player,
           characters: gameState.characters,
           recentPostsSummary,
+          recentPlayerActions: recentPlayerActionsRef.current,
           currentActTitle:
             gameState.gameMode === 'goal' && currentAct
               ? `Act ${currentAct.actNumber}: ${currentAct.title}`
@@ -2068,6 +2383,7 @@ export default function StatusPulseApp() {
           dayNumber: nextDay,
           player: gameState.player,
           characters: gameState.characters,
+          recentPlayerActions: recentPlayerActionsRef.current,
           currentActTitle:
             gameState.gameMode === 'goal' && currentAct
               ? `Act ${currentAct.actNumber}: ${currentAct.title}`
@@ -2235,6 +2551,102 @@ export default function StatusPulseApp() {
     }
   };
 
+  const refreshCharacterThought = useCallback(
+    async (characterId: string) => {
+      const currentState = gameStateRef.current;
+      if (!currentState) return;
+      const target = currentState.characters.find(
+        (c) => c.id === characterId && !c.isNewsAccount && !c.isPlayer,
+      );
+      if (!target) return;
+
+      setRefreshingThoughtCharId(characterId);
+      try {
+        const dmThread = currentState.dmThreads.find((t) => t.characterId === characterId);
+        const recentDmLines = (dmThread?.messages ?? [])
+          .slice(-4)
+          .map((m) => `${m.isFromPlayer ? currentState.player.name : target.name}: ${m.text}`);
+        const sharedActivities = currentState.activityHistory
+          .filter((a) => a.attendeeIds.includes(characterId))
+          .slice(0, 2)
+          .map((a) => `Activity (${a.timeSetting}): ${a.summary}`);
+        const recentConversationSummary = [...sharedActivities, ...recentDmLines].join('\n');
+
+        const fallbackActions = currentState.posts
+          .filter((p) => p.authorId === currentState.player.id)
+          .slice(0, 3)
+          .map((p) => `Posted: "${p.content.slice(0, 80)}"`);
+        const recentPlayerActions =
+          recentPlayerActionsRef.current.length > 0
+            ? recentPlayerActionsRef.current
+            : fallbackActions;
+
+        const currentAct = currentState.acts.find(
+          (a) => a.actNumber === currentState.currentActNumber,
+        );
+
+        const res = await fetch('/api/ai/thought', {
+          method: 'POST',
+          headers: getApiHeaders(),
+          body: JSON.stringify({
+            universeName: activeUniverse.name,
+            universeSetting: activeUniverse.setting,
+            player: currentState.player,
+            character: target,
+            recentPlayerActions,
+            recentConversationSummary: recentConversationSummary || undefined,
+            dayNumber: currentState.dayNumber,
+            currentActTitle:
+              currentState.gameMode === 'goal' && currentAct
+                ? `Act ${currentAct.actNumber}: ${currentAct.title}`
+                : undefined,
+          }),
+        });
+        const data = await res.json();
+        if (res.ok && typeof data.thought === 'string' && data.thought.trim()) {
+          const thought = data.thought.trim();
+          const nowIso = new Date().toISOString();
+          setGameState((prev) => {
+            if (!prev) return prev;
+            return {
+              ...prev,
+              characters: prev.characters.map((c) =>
+                c.id === characterId
+                  ? { ...c, thoughtBubble: thought, thoughtUpdatedAt: nowIso }
+                  : c,
+              ),
+            };
+          });
+        }
+      } catch {
+        // Graceful fallback leaves existing/default thought intact
+      } finally {
+        setRefreshingThoughtCharId((curr) => (curr === characterId ? null : curr));
+      }
+    },
+    [activeUniverse.name, activeUniverse.setting],
+  );
+
+  const handleOpenAccount = useCallback(
+    (charId: string) => {
+      setAccountModalId(charId);
+      const currentState = gameStateRef.current;
+      if (!currentState || charId === currentState.player.id || charId === 'player') return;
+      const target = currentState.characters.find((c) => c.id === charId);
+      if (!target || target.isNewsAccount || target.isBlocked) return;
+
+      const needsInitialThought = !target.thoughtBubble;
+      const hasNewPlayerActivity = Boolean(
+        lastPlayerActionAtRef.current &&
+          (!target.thoughtUpdatedAt || target.thoughtUpdatedAt < lastPlayerActionAtRef.current),
+      );
+      if (needsInitialThought || hasNewPlayerActivity) {
+        void refreshCharacterThought(charId);
+      }
+    },
+    [refreshCharacterThought],
+  );
+
   const handleUpdateCharacter = (updated: Character) => {
     setGameState((prev) => {
       if (!prev) return prev;
@@ -2359,7 +2771,7 @@ export default function StatusPulseApp() {
       setActiveTab('story');
     } else if (notif.category === 'relationship' && notif.relatedCharacterId) {
       const stillExists = gameState?.characters.some((c) => c.id === notif.relatedCharacterId);
-      if (stillExists) setAccountModalId(notif.relatedCharacterId);
+      if (stillExists) handleOpenAccount(notif.relatedCharacterId);
     } else {
       setActiveTab('feed');
     }
@@ -2470,7 +2882,7 @@ export default function StatusPulseApp() {
         activeTab={activeTab}
         onSelectTab={setActiveTab}
         player={gameState.player}
-        onOpenPlayerProfile={() => setAccountModalId(gameState.player.id)}
+        onOpenPlayerProfile={() => handleOpenAccount(gameState.player.id)}
         onNextDay={handleNextDay}
         isAdvancingDay={isAdvancingDay}
         unreadDmCount={unreadDmCount}
@@ -2529,7 +2941,7 @@ export default function StatusPulseApp() {
               <div className="rounded-none border border-[#2E2621] bg-[#161210] p-5">
                 <button
                   type="button"
-                  onClick={() => setAccountModalId(gameState.player.id)}
+                  onClick={() => handleOpenAccount(gameState.player.id)}
                   className="group flex w-full items-center gap-3 text-left"
                 >
                   <AvatarImage
@@ -2646,7 +3058,7 @@ export default function StatusPulseApp() {
                 <div className="flex items-center justify-between gap-3">
                   <button
                     type="button"
-                    onClick={() => setAccountModalId(gameState.player.id)}
+                    onClick={() => handleOpenAccount(gameState.player.id)}
                     className="flex min-w-0 items-center gap-2.5 text-left"
                   >
                     <AvatarImage
@@ -2741,7 +3153,7 @@ export default function StatusPulseApp() {
                 onPublishPost={handlePublishPost}
                 onGenerateActivity={handleGenerateActivity}
                 onFinalizeActivity={handleFinalizeActivity}
-                onOpenAccount={(id) => setAccountModalId(id)}
+                onOpenAccount={handleOpenAccount}
               />
 
               {/* Live Autonomous Feed Trigger Bar */}
@@ -2770,9 +3182,10 @@ export default function StatusPulseApp() {
                     post={post}
                     player={gameState.player}
                     characters={gameState.characters}
+                    isReplying={replyingPostIds.includes(post.id)}
                     onToggleLike={handleToggleLike}
                     onReplyToPost={handleReplyToPost}
-                    onOpenAccount={(id) => setAccountModalId(id)}
+                    onOpenAccount={handleOpenAccount}
                   />
                 ))}
               </div>
@@ -2791,7 +3204,7 @@ export default function StatusPulseApp() {
                       <button
                         key={wire.id}
                         type="button"
-                        onClick={() => setAccountModalId(wire.id)}
+                        onClick={() => handleOpenAccount(wire.id)}
                         className="flex w-full items-center gap-2.5 rounded-xl p-2 text-left hover:bg-[#201A16]"
                       >
                         <AvatarImage src={wire.avatar} name={wire.name} sizeClass="h-9 w-9" />
@@ -2829,7 +3242,7 @@ export default function StatusPulseApp() {
                       <button
                         key={char.id}
                         type="button"
-                        onClick={() => setAccountModalId(char.id)}
+                        onClick={() => handleOpenAccount(char.id)}
                         className="flex w-full items-center justify-between gap-2 rounded-xl p-2 text-left hover:bg-[#201A16]"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
@@ -2838,12 +3251,12 @@ export default function StatusPulseApp() {
                             <p className="truncate text-xs font-bold text-[#FAF6F0]">{char.name}</p>
                             <p className="truncate text-[11px] text-[#A89B8E]">
                               {getDynamicEmoji(char.specialDynamic)} {char.specialDynamic} ·{' '}
-                              {tier.emoji} {tier.tierLabel}
+                              🤝 {tier.tierLabel}
                             </p>
                           </div>
                         </div>
                         <span className="text-xs font-semibold text-[#D6C9BA] tabular-nums shrink-0">
-                          {tier.score >= 0 ? `+${tier.score}` : tier.score}
+                          {tier.friendshipPercent}%
                         </span>
                       </button>
                     );
@@ -2863,7 +3276,7 @@ export default function StatusPulseApp() {
             onSelectCharacter={handleSelectDmThread}
             onAddContact={handleAddDmContact}
             onSendDm={handleSendDm}
-            onOpenAccount={(id) => setAccountModalId(id)}
+            onOpenAccount={handleOpenAccount}
             onToggleBlock={handleToggleBlockCharacter}
           />
         )}
@@ -2872,7 +3285,7 @@ export default function StatusPulseApp() {
           <ActivitiesHistoryView
             activities={gameState.activityHistory}
             characters={gameState.characters}
-            onOpenAccount={(id) => setAccountModalId(id)}
+            onOpenAccount={handleOpenAccount}
             onGoToFeedComposer={() => setActiveTab('feed')}
           />
         )}
@@ -2907,7 +3320,7 @@ export default function StatusPulseApp() {
             characters={gameState.characters}
             gameMode={gameState.gameMode}
             universeName={activeUniverse.name}
-            onOpenAccount={(id) => setAccountModalId(id)}
+            onOpenAccount={handleOpenAccount}
             onOpenNewCharacter={() => setCharCreatorOpen(true)}
             onSwitchGameMode={(mode) =>
               setGameState((prev) => (prev ? { ...prev, gameMode: mode } : prev))
@@ -2931,6 +3344,8 @@ export default function StatusPulseApp() {
             Boolean(accountModalCharacter.isPlayer)
           }
           posts={gameState.posts}
+          isRefreshingThought={refreshingThoughtCharId === accountModalCharacter.id}
+          onRefreshThought={refreshCharacterThought}
           onClose={() => setAccountModalId(null)}
           onUpdateCharacter={handleUpdateCharacter}
           onStartDm={(charId) => {
@@ -2971,7 +3386,7 @@ export default function StatusPulseApp() {
           characters={gameState.characters}
           onClose={() => setActiveStoryId(null)}
           onSelectStory={handleOpenStory}
-          onOpenAccount={(id) => setAccountModalId(id)}
+          onOpenAccount={handleOpenAccount}
           onQuickReplyDm={handleSendDm}
         />
       )}

@@ -39,7 +39,7 @@ export default function CharacterCreatorModal({
   const [bio, setBio] = useState('');
   const [personality, setPersonality] = useState('');
   const [specialDynamic, setSpecialDynamic] = useState<string>('Friends');
-  const [relationshipScore, setRelationshipScore] = useState(15);
+  const [relationshipScore, setRelationshipScore] = useState(0);
   const [dmFrequency, setDmFrequency] = useState<DMFrequency>('medium');
   const [isNewsAccount, setIsNewsAccount] = useState(false);
   const [avatar, setAvatar] = useState(BUILTIN_PORTRAITS[4].url);
@@ -76,7 +76,7 @@ export default function CharacterCreatorModal({
       setBio(data.bio || '');
       setPersonality(data.personality || '');
       setSpecialDynamic(data.specialDynamic || 'Friends');
-      setRelationshipScore(clampRelationship(Number(data.relationshipScore) || 0));
+      setRelationshipScore(0);
       if (data.dmFrequency === 'low' || data.dmFrequency === 'medium' || data.dmFrequency === 'high') {
         setDmFrequency(data.dmFrequency);
       }
@@ -321,11 +321,11 @@ export default function CharacterCreatorModal({
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold text-[#D6C9BA] tabular-nums">
-                Relationship ({tierInfo.emoji} {tierInfo.tierLabel} · {relationshipScore})
+                Friendship ({tierInfo.emoji} {tierInfo.tierLabel} · {tierInfo.friendshipPercent}%)
               </label>
               <input
                 type="range"
-                min={-100}
+                min={0}
                 max={100}
                 value={relationshipScore}
                 onChange={(e) => setRelationshipScore(Number(e.target.value))}

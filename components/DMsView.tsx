@@ -1,9 +1,20 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Ban, MessageCircle, Search, Send, ShieldCheck, UserPlus, X } from 'lucide-react';
+import {
+  Ban,
+  ImagePlus,
+  Link2,
+  MessageCircle,
+  Search,
+  Send,
+  ShieldCheck,
+  UserPlus,
+  X,
+} from 'lucide-react';
 import type { Character, DMThread } from '@/lib/types';
-import { getDynamicEmoji, getRelationshipTierInfo } from '@/lib/game-rules';
+import { getDynamicEmoji, getRelationshipTierInfo, isSafeImageUrl } from '@/lib/game-rules';
+import { compressImageFile } from '@/lib/image-compression';
 import AvatarImage from './AvatarImage';
 
 interface DMsViewProps {
@@ -13,7 +24,7 @@ interface DMsViewProps {
   selectedCharacterId: string | null;
   onSelectCharacter: (characterId: string) => void;
   onAddContact: (characterId: string) => void;
-  onSendDm: (characterId: string, text: string) => Promise<void>;
+  onSendDm: (characterId: string, text: string, image?: string) => Promise<void>;
   onOpenAccount: (characterId: string) => void;
   onToggleBlock?: (characterId: string) => void;
 }
@@ -30,6 +41,9 @@ export default function DMsView({
   onToggleBlock,
 }: DMsViewProps) {
   const [messageText, setMessageText] = useState('');
+  const [attachedImage, setAttachedImage] = useState('');
+  const [showUrlInput, setShowUrlInput] = useState(false);
+  const [imageUrlDraft, setImageUrlDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -61,15 +75,52 @@ export default function DMsView({
     );
   });
 
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const compressed = await compressImageFile(file, {
+        maxWidth: 800,
+        maxHeight: 800,
+        quality: 0.8,
+        mimeType: 'image/jpeg',
+      });
+      if (compressed) {
+        setAttachedImage(compressed);
+        setError('');
+        setShowUrlInput(false);
+      }
+    } catch {
+      setError('Could not process photo.');
+    }
+    e.target.value = '';
+  };
+
+  const handleApplyImageUrl = () => {
+    const trimmed = imageUrlDraft.trim();
+    if (!isSafeImageUrl(trimmed)) {
+      setError('Enter a valid http(s) image URL.');
+      return;
+    }
+    setAttachedImage(trimmed);
+    setImageUrlDraft('');
+    setError('');
+    setShowUrlInput(false);
+  };
+
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeCharacter || !messageText.trim()) return;
+    if (!activeCharacter || (!messageText.trim() && !attachedImage)) return;
     setError('');
     setSending(true);
     try {
-      const payload = messageText.trim();
+      const payloadText = messageText.trim() || 'Sent a photo';
+      const payloadImg = attachedImage || undefined;
       setMessageText('');
-      await onSendDm(activeCharacter.id, payload);
+      setAttachedImage('');
+      setImageUrlDraft('');
+      setShowUrlInput(false);
+      await onSendDm(activeCharacter.id, payloadText, payloadImg);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to send DM.');
     } finally {
@@ -155,7 +206,7 @@ export default function DMsView({
                         {char.isBlocked
                           ? 'Blocked'
                           : lastMsg
-                            ? lastMsg.text
+                            ? `${lastMsg.image ? '📷 ' : ''}${lastMsg.text}`
                             : `${getDynamicEmoji(char.specialDynamic)} ${char.specialDynamic} · Say hello`}
                       </p>
                     </div>
@@ -167,7 +218,7 @@ export default function DMsView({
         </aside>
 
         {/* Right Active Thread */}
-        <section className="flex h-[480px] sm:h-[600px] flex-col rounded-2xl border border-[#2E2621] bg-[#161210] lg:col-span-8">
+        <section className="flex h-[520px] sm:h-[620px] flex-col rounded-2xl border border-[#2E2621] bg-[#161210] lg:col-span-8">
           {activeCharacter ? (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#2E2621] px-3.5 py-3 sm:px-5 sm:py-3.5">
@@ -187,10 +238,9 @@ export default function DMsView({
                     </p>
                     <p className="truncate text-[11px] sm:text-xs text-[#A89B8E] tabular-nums">
                       {activeCharacter.handle} · {getDynamicEmoji(activeCharacter.specialDynamic)}{' '}
-                      {activeCharacter.specialDynamic} ·{' '}
-                      {getRelationshipTierInfo(activeCharacter.relationshipScore).emoji}{' '}
-                      {getRelationshipTierInfo(activeCharacter.relationshipScore).tierLabel} (
-                      {activeCharacter.relationshipScore}) · DM: {activeCharacter.dmFrequency}
+                      {activeCharacter.specialDynamic} · 🤝 Friendship{' '}
+                      {getRelationshipTierInfo(activeCharacter.relationshipScore).friendshipPercent}% · DM:{' '}
+                      {activeCharacter.dmFrequency}
                     </p>
                   </div>
                 </button>
@@ -237,7 +287,7 @@ export default function DMsView({
                       Message {activeCharacter.name}
                     </p>
                     <p className="mt-1 max-w-xs text-xs text-[#A89B8E]">
-                      Send a direct message shaped by your {activeCharacter.specialDynamic} dynamic.
+                      Send a direct message or photo shaped by your {activeCharacter.specialDynamic} dynamic.
                     </p>
                   </div>
                 ) : (
@@ -253,6 +303,16 @@ export default function DMsView({
                             : 'border border-[#2E2621] bg-[#201A16] text-[#FAF6F0]'
                         }`}
                       >
+                        {msg.image && (
+                          <div className="mb-2 overflow-hidden rounded-xl border border-black/25 bg-[#100D0B]">
+                            <img
+                              src={msg.image}
+                              alt="Direct message attachment"
+                              referrerPolicy="no-referrer"
+                              className="max-h-60 w-full object-cover"
+                            />
+                          </div>
+                        )}
                         <p>{msg.text}</p>
                         <p
                           className={`mt-1 text-[10px] ${
@@ -287,24 +347,97 @@ export default function DMsView({
               ) : (
                 <form
                   onSubmit={handleSend}
-                  className="flex items-center gap-2 border-t border-[#2E2621] p-3 sm:p-4"
+                  className="space-y-2 border-t border-[#2E2621] p-3 sm:p-4"
                 >
-                  <input
-                    type="text"
-                    value={messageText}
-                    onChange={(e) => setMessageText(e.target.value)}
-                    placeholder={`Write a DM to ${activeCharacter.name}...`}
-                    aria-label="Direct message input"
-                    className="min-w-0 flex-1 rounded-xl border border-[#3D322B] bg-[#100D0B] px-3.5 py-2.5 text-sm text-[#FAF6F0] placeholder:text-[#786B5E] focus:border-amber-400 focus:outline-none"
-                  />
-                  <button
-                    type="submit"
-                    disabled={sending || !messageText.trim()}
-                    className="inline-flex min-h-[42px] shrink-0 items-center gap-2 rounded-xl bg-white px-4 sm:px-5 py-2 text-xs font-bold text-zinc-950 hover:bg-zinc-200 disabled:opacity-40"
-                  >
-                    <Send className="h-3.5 w-3.5" />
-                    <span>{sending ? 'Sending...' : 'Send'}</span>
-                  </button>
+                  {attachedImage && (
+                    <div className="relative inline-block overflow-hidden rounded-xl border border-amber-500/40 bg-[#100D0B]">
+                      <img
+                        src={attachedImage}
+                        alt="DM attachment preview"
+                        referrerPolicy="no-referrer"
+                        className="h-24 w-auto max-w-[200px] object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setAttachedImage('')}
+                        aria-label="Remove DM photo"
+                        className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/75 text-white hover:bg-black"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
+
+                  {showUrlInput && (
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="url"
+                        value={imageUrlDraft}
+                        onChange={(e) => setImageUrlDraft(e.target.value)}
+                        placeholder="Paste image URL (https://...)..."
+                        aria-label="DM image URL"
+                        className="min-w-0 flex-1 rounded-lg border border-[#3D322B] bg-[#100D0B] px-2.5 py-1.5 text-xs text-[#FAF6F0] placeholder:text-[#786B5E]"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleApplyImageUrl}
+                        className="rounded-lg bg-amber-500 px-2.5 py-1.5 text-xs font-bold text-zinc-950 hover:bg-amber-400"
+                      >
+                        Attach
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowUrlInput(false);
+                          setError('');
+                        }}
+                        className="rounded-lg border border-[#3D322B] px-2 py-1.5 text-xs text-[#A89B8E] hover:text-white"
+                      >
+                        Close
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="flex items-center gap-1.5 sm:gap-2">
+                    <input
+                      type="text"
+                      value={messageText}
+                      onChange={(e) => setMessageText(e.target.value)}
+                      placeholder={`Write a DM or send a photo to ${activeCharacter.name}...`}
+                      aria-label="Direct message input"
+                      className="min-w-0 flex-1 rounded-xl border border-[#3D322B] bg-[#100D0B] px-3.5 py-2.5 text-sm text-[#FAF6F0] placeholder:text-[#786B5E] focus:border-amber-400 focus:outline-none"
+                    />
+                    <label
+                      title="Upload photo to DM"
+                      aria-label="Upload photo to DM"
+                      className="inline-flex min-h-[42px] w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#3D322B] bg-[#201A16] text-amber-300 hover:border-amber-400 hover:bg-[#261F1A]"
+                    >
+                      <ImagePlus className="h-4 w-4" />
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleFileUpload}
+                        className="sr-only"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setShowUrlInput((v) => !v)}
+                      title="Paste image URL"
+                      aria-label="Paste DM image URL"
+                      className="inline-flex min-h-[42px] w-10 shrink-0 items-center justify-center rounded-xl border border-[#3D322B] bg-[#201A16] text-[#D6C9BA] hover:border-amber-400 hover:text-white"
+                    >
+                      <Link2 className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={sending || (!messageText.trim() && !attachedImage)}
+                      className="inline-flex min-h-[42px] shrink-0 items-center gap-2 rounded-xl bg-white px-4 sm:px-5 py-2 text-xs font-bold text-zinc-950 hover:bg-zinc-200 disabled:opacity-40"
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                      <span>{sending ? 'Sending...' : 'Send'}</span>
+                    </button>
+                  </div>
                 </form>
               )}
             </>

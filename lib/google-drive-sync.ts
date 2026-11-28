@@ -312,6 +312,65 @@ export function getTimestampMs(iso?: string): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+/**
+ * Computes a monotonically increasing gameplay progress score for a GameState
+ * so that if two devices have clock skew or an older profile wrapper timestamp,
+ * the profile with actual new gameplay progress (days, posts, comments, DMs,
+ * completed activities, quests, relationship progress) is preserved.
+ */
+export function getGameStateProgressScore(gs?: GameState | null): number {
+  if (!gs || typeof gs !== 'object') return 0;
+  const dayScore = Math.max(1, Number(gs.dayNumber) || 1) * 10_000;
+  const actScore = Math.max(1, Number(gs.currentActNumber) || 1) * 2_000;
+  const completedQuests = (gs.acts ?? []).reduce(
+    (sum, act) => sum + (act.quests ?? []).reduce((qSum, q) => qSum + (Number(q.currentCount) || 0), 0),
+    0,
+  );
+  const postsCount = (gs.posts ?? []).length;
+  const commentsCount = (gs.posts ?? []).reduce(
+    (sum, p) => sum + (Array.isArray(p.comments) ? p.comments.length : 0),
+    0,
+  );
+  const dmMessagesCount = (gs.dmThreads ?? []).reduce(
+    (sum, t) => sum + (Array.isArray(t.messages) ? t.messages.length : 0),
+    0,
+  );
+  const activitiesCount = Math.max(
+    Number(gs.completedActivitiesCount) || 0,
+    Array.isArray(gs.activityHistory) ? gs.activityHistory.length : 0,
+  );
+  const storiesCount = Array.isArray(gs.stories) ? gs.stories.length : 0;
+  const nonZeroRelationships = (gs.characters ?? []).reduce(
+    (sum, c) => sum + (c && !c.isNewsAccount && (Number(c.relationshipScore) || 0) > 0 ? 1 : 0),
+    0,
+  );
+  const thoughtsCount = (gs.characters ?? []).reduce(
+    (sum, c) => sum + (c && c.thoughtBubble ? 1 : 0),
+    0,
+  );
+
+  return (
+    dayScore +
+    actScore +
+    completedQuests * 150 +
+    activitiesCount * 200 +
+    dmMessagesCount * 40 +
+    postsCount * 25 +
+    commentsCount * 10 +
+    storiesCount * 15 +
+    nonZeroRelationships * 5 +
+    thoughtsCount * 3
+  );
+}
+
+export function getEffectiveProfileTimestampMs(profile?: SaveProfile | null): number {
+  if (!profile) return 0;
+  return Math.max(
+    getTimestampMs(profile.updatedAt),
+    getTimestampMs(profile.gameState?.updatedAt),
+  );
+}
+
 export function resolveCloudVsLocalSave(params: {
   localUpdatedAt?: string | null;
   hasLocalGameState: boolean;
@@ -512,12 +571,29 @@ export function mergeCloudAndLocalProfiles(
       mergedMap.set(cp.id, cp);
       cloudWonAnyProfile = true;
     } else {
-      const cloudMs = getTimestampMs(cp.updatedAt);
-      const localMs = getTimestampMs(existingLocal.updatedAt);
-      if (cloudMs - localMs > 1000) {
+      const cloudMs = getEffectiveProfileTimestampMs(cp);
+      const localMs = getEffectiveProfileTimestampMs(existingLocal);
+      const cloudProgress = getGameStateProgressScore(cp.gameState);
+      const localProgress = getGameStateProgressScore(existingLocal.gameState);
+
+      if (cloudProgress > localProgress && cloudMs >= localMs - 60_000) {
+        mergedMap.set(cp.id, {
+          ...cp,
+          updatedAt:
+            cloudMs >= localMs ? cp.updatedAt : existingLocal.updatedAt || cp.updatedAt,
+        });
+        cloudWonAnyProfile = true;
+      } else if (localProgress > cloudProgress && localMs >= cloudMs - 60_000) {
+        localWonAnyProfile = true;
+      } else if (cloudMs - localMs > 1000) {
         mergedMap.set(cp.id, cp);
         cloudWonAnyProfile = true;
       } else if (localMs - cloudMs > 1000) {
+        localWonAnyProfile = true;
+      } else if (cloudProgress > localProgress) {
+        mergedMap.set(cp.id, cp);
+        cloudWonAnyProfile = true;
+      } else if (localProgress > cloudProgress) {
         localWonAnyProfile = true;
       }
     }
@@ -621,23 +697,40 @@ async function compactCharacterImages(char: Character): Promise<Character> {
 }
 
 async function compactGameStateImages(gs: GameState): Promise<GameState> {
-  const [player, characters, posts, stories] = await Promise.all([
+  const [player, characters, posts, stories, dmThreads] = await Promise.all([
     compactCharacterImages(gs.player),
     Promise.all(gs.characters.map((c) => compactCharacterImages(c))),
     Promise.all(
-      gs.posts.map(async (p) =>
-        p.image
-          ? {
-              ...p,
-              image: await compressDataUrl(p.image, {
-                maxWidth: 800,
-                maxHeight: 800,
-                quality: 0.8,
-                mimeType: 'image/jpeg',
-              }),
-            }
-          : p,
-      ),
+      gs.posts.map(async (p) => {
+        const compactedPostImage = p.image
+          ? await compressDataUrl(p.image, {
+              maxWidth: 800,
+              maxHeight: 800,
+              quality: 0.8,
+              mimeType: 'image/jpeg',
+            })
+          : p.image;
+        const compactedComments = await Promise.all(
+          (p.comments ?? []).map(async (c) =>
+            c.image
+              ? {
+                  ...c,
+                  image: await compressDataUrl(c.image, {
+                    maxWidth: 800,
+                    maxHeight: 800,
+                    quality: 0.8,
+                    mimeType: 'image/jpeg',
+                  }),
+                }
+              : c,
+          ),
+        );
+        return {
+          ...p,
+          ...(compactedPostImage ? { image: compactedPostImage } : {}),
+          comments: compactedComments,
+        };
+      }),
     ),
     Promise.all(
       gs.stories.map(async (s) => ({
@@ -650,6 +743,26 @@ async function compactGameStateImages(gs: GameState): Promise<GameState> {
         }),
       })),
     ),
+    Promise.all(
+      (gs.dmThreads ?? []).map(async (t) => ({
+        ...t,
+        messages: await Promise.all(
+          t.messages.map(async (m) =>
+            m.image
+              ? {
+                  ...m,
+                  image: await compressDataUrl(m.image, {
+                    maxWidth: 800,
+                    maxHeight: 800,
+                    quality: 0.8,
+                    mimeType: 'image/jpeg',
+                  }),
+                }
+              : m,
+          ),
+        ),
+      })),
+    ),
   ]);
 
   return {
@@ -658,6 +771,7 @@ async function compactGameStateImages(gs: GameState): Promise<GameState> {
     characters,
     posts,
     stories,
+    dmThreads,
   };
 }
 

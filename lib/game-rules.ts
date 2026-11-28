@@ -6,37 +6,44 @@ import type {
   StoryAct,
 } from './types';
 
+export const MAX_RELATIONSHIP_PERCENT_DELTA = 3;
+
 export const RELATIONSHIP_TIERS = [
-  { min: -100, label: 'Arch-Nemesis', emoji: '💀' },
-  { min: -59, label: 'Rival', emoji: '⚔️' },
-  { min: -19, label: 'Acquaintance', emoji: '👋' },
-  { min: 20, label: 'Ally', emoji: '🤝' },
-  { min: 55, label: 'Bestie', emoji: '✨' },
-  { min: 85, label: 'Crush / Partner', emoji: '❤️‍🔥' },
+  { min: 0, label: 'Stranger', emoji: '👋' },
+  { min: 15, label: 'Acquaintance', emoji: '🙂' },
+  { min: 35, label: 'Close', emoji: '🤝' },
+  { min: 60, label: 'Trusted', emoji: '✨' },
+  { min: 85, label: 'Unbreakable', emoji: '🌟' },
 ] as const;
 
 export const SPECIAL_DYNAMICS = [
-  'Enemies',
-  'Rivals',
   'Friends',
   'Best Friends',
-  'Lovers',
+  'Crush',
   'Secret Crush',
-  'Exes',
+  'Lovers',
+  'Rivals',
+  'Enemies',
   'Frenemies',
+  'Exes',
   'Mentor',
+  'Found Family',
+  'Situationship',
 ] as const;
 
 export const DYNAMIC_EMOJIS: Record<string, string> = {
-  Enemies: '🔥',
-  Rivals: '⚡',
   Friends: '💫',
   'Best Friends': '🫶',
-  Lovers: '💘',
+  Crush: '💗',
   'Secret Crush': '🤫',
-  Exes: '💔',
+  Lovers: '💘',
+  Rivals: '⚡',
+  Enemies: '🔥',
   Frenemies: '🎭',
+  Exes: '💔',
   Mentor: '🦉',
+  'Found Family': '🏡',
+  Situationship: '🫧',
   Acquaintance: '👋',
   Self: '⭐',
 };
@@ -79,11 +86,61 @@ export function pickNpcForAutonomousDm<
 
 export function clampRelationship(score: number): number {
   if (!Number.isFinite(score)) return 0;
-  return Math.max(-100, Math.min(100, Math.round(score)));
+  return Math.max(0, Math.min(100, Math.round(score)));
+}
+
+/**
+ * Converts legacy (-100..+100) relationship scores from older saves into 0..100%.
+ */
+export function migrateLegacyRelationshipScore(rawScore: number): number {
+  if (!Number.isFinite(rawScore)) return 0;
+  const clampedLegacy = Math.max(-100, Math.min(100, Math.round(rawScore)));
+  return clampRelationship(((clampedLegacy + 100) / 200) * 100);
+}
+
+/**
+ * Converts relationshipScore (0..100) into unified Friendship percentage (0..100%).
+ */
+export function relationshipScoreToPercent(rawScore: number): number {
+  return clampRelationship(rawScore);
+}
+
+/**
+ * Clamps any per-interaction relationship shift strictly to [-3, +3] percent.
+ */
+export function clampRelationshipPercentDelta(rawPercentDelta: number): number {
+  if (!Number.isFinite(rawPercentDelta)) return 0;
+  return Math.max(
+    -MAX_RELATIONSHIP_PERCENT_DELTA,
+    Math.min(MAX_RELATIONSHIP_PERCENT_DELTA, Math.round(rawPercentDelta)),
+  );
+}
+
+/**
+ * Applies a [-3, +3] percent change onto an existing relationshipScore (0..100).
+ */
+export function applyRelationshipPercentDelta(
+  currentScore: number,
+  rawPercentDelta: number,
+): {
+  nextScore: number;
+  appliedPercentDelta: number;
+  nextPercent: number;
+} {
+  const beforePct = relationshipScoreToPercent(currentScore);
+  const clampedDeltaPct = clampRelationshipPercentDelta(rawPercentDelta);
+  const nextScore = clampRelationship(beforePct + clampedDeltaPct);
+  const nextPercent = relationshipScoreToPercent(nextScore);
+  return {
+    nextScore,
+    appliedPercentDelta: nextPercent - beforePct,
+    nextPercent,
+  };
 }
 
 export function getRelationshipTierInfo(rawScore: number): RelationshipTierInfo {
   const score = clampRelationship(rawScore);
+  const friendshipPercent = relationshipScoreToPercent(score);
 
   let currentIndex = 0;
   for (let i = 0; i < RELATIONSHIP_TIERS.length; i++) {
@@ -105,6 +162,7 @@ export function getRelationshipTierInfo(rawScore: number): RelationshipTierInfo 
 
   return {
     score,
+    friendshipPercent,
     tierLabel: current.label,
     emoji: current.emoji,
     tierThreshold: current.min,

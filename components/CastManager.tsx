@@ -230,7 +230,7 @@ export default function CastManager({
                     >
                       {char.isBlocked
                         ? '🚫 Blocked · Click to unblock'
-                        : `${getDynamicEmoji(char.specialDynamic)} ${char.specialDynamic} · ${tier.emoji} ${tier.tierLabel} (${tier.score >= 0 ? `+${tier.score}` : tier.score}) · DM: ${char.dmFrequency}`}
+                        : `${getDynamicEmoji(char.specialDynamic)} ${char.specialDynamic} · 🤝 Friendship ${tier.friendshipPercent}% · DM: ${char.dmFrequency}`}
                     </p>
                   )}
                 </div>

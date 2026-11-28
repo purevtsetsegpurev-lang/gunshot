@@ -806,6 +806,7 @@ export function createInitialGameState(params: {
 
   const characters = universe.characters.map((c) => ({
     ...c,
+    relationshipScore: 0,
     galleryPhotos:
       c.galleryPhotos && c.galleryPhotos.length > 0
         ? c.galleryPhotos
@@ -846,7 +847,7 @@ export function createInitialGameState(params: {
   ];
 
   return {
-    version: 2,
+    version: 3,
     activeUniverseId: universe.id,
     gameMode,
     dayNumber: 1,
