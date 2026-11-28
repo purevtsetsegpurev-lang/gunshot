@@ -22,8 +22,10 @@ import {
 } from 'lucide-react';
 import type { Character, DMFrequency, FeedPost } from '@/lib/types';
 import { BUILTIN_PORTRAITS } from '@/lib/avatars';
+import { hydrateCharacterPsychology } from '@/lib/data/character-psychology';
 import {
   DM_INTENSITY_OPTIONS,
+  MAX_CHARACTER_RECENT_MEMORY,
   RELATIONSHIP_TIERS,
   SPECIAL_DYNAMICS,
   clampRelationship,
@@ -86,11 +88,27 @@ export default function AccountModal({
   const [showPortraitPicker, setShowPortraitPicker] = useState(false);
   const [editingBondTag, setEditingBondTag] = useState(false);
   const [bondCustomInput, setBondCustomInput] = useState('');
+  const hydratedCharacter = hydrateCharacterPsychology(character);
   const [name, setName] = useState(character.name);
   const [handle, setHandle] = useState(character.handle);
   const [role, setRole] = useState(character.role);
   const [bio, setBio] = useState(character.bio);
   const [personality, setPersonality] = useState(character.personality);
+  const [coreValuesText, setCoreValuesText] = useState(
+    (hydratedCharacter.coreValues ?? []).join('\n'),
+  );
+  const [flawsAndTriggersText, setFlawsAndTriggersText] = useState(
+    (hydratedCharacter.flawsAndTriggers ?? []).join('\n'),
+  );
+  const [publicMaskVsPrivateSelf, setPublicMaskVsPrivateSelf] = useState(
+    hydratedCharacter.publicMaskVsPrivateSelf ?? '',
+  );
+  const [whatDrawsThemToPlayer, setWhatDrawsThemToPlayer] = useState(
+    hydratedCharacter.whatDrawsThemToPlayer ?? '',
+  );
+  const [recentMemoryText, setRecentMemoryText] = useState(
+    (hydratedCharacter.recentMemory ?? []).join('\n'),
+  );
   const [specialDynamic, setSpecialDynamic] = useState(character.specialDynamic);
   const [relationshipScore, setRelationshipScore] = useState(character.relationshipScore);
   const [dmFrequency, setDmFrequency] = useState<DMFrequency>(character.dmFrequency ?? 'medium');
@@ -168,6 +186,13 @@ export default function AccountModal({
     const sanitizedPhotos = galleryPhotos.map(
       (u, idx) => (u && u.trim() ? u.trim() : DEFAULT_GALLERY_PHOTOS[idx]),
     );
+    const parseLines = (raw: string, max: number) =>
+      raw
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0)
+        .slice(0, max);
+
     onUpdateCharacter({
       ...character,
       name: name.trim() || character.name,
@@ -175,6 +200,23 @@ export default function AccountModal({
       role: role.trim() || character.role,
       bio: bio.trim() || character.bio,
       personality: personality.trim() || character.personality,
+      coreValues: !isPlayer && !character.isNewsAccount ? parseLines(coreValuesText, 5) : character.coreValues,
+      flawsAndTriggers:
+        !isPlayer && !character.isNewsAccount
+          ? parseLines(flawsAndTriggersText, 5)
+          : character.flawsAndTriggers,
+      publicMaskVsPrivateSelf:
+        !isPlayer && !character.isNewsAccount
+          ? publicMaskVsPrivateSelf.trim()
+          : character.publicMaskVsPrivateSelf,
+      whatDrawsThemToPlayer:
+        !isPlayer && !character.isNewsAccount
+          ? whatDrawsThemToPlayer.trim()
+          : character.whatDrawsThemToPlayer,
+      recentMemory:
+        !isPlayer && !character.isNewsAccount
+          ? parseLines(recentMemoryText, MAX_CHARACTER_RECENT_MEMORY)
+          : character.recentMemory,
       specialDynamic: resolvedDynamic,
       relationshipScore: clampRelationship(relationshipScore),
       dmFrequency,
@@ -734,6 +776,103 @@ export default function AccountModal({
                 </div>
               )}
 
+              {/* Character Psychology & Memory Profile (for non-player, non-news) */}
+              {!isPlayer && !character.isNewsAccount && !editing && (
+                <div className="rounded-2xl border border-white/[0.1] bg-black p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                      Psychology &amp; Recent Memory
+                    </h4>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCoreValuesText((hydratedCharacter.coreValues ?? []).join('\n'));
+                        setFlawsAndTriggersText(
+                          (hydratedCharacter.flawsAndTriggers ?? []).join('\n'),
+                        );
+                        setPublicMaskVsPrivateSelf(
+                          hydratedCharacter.publicMaskVsPrivateSelf ?? '',
+                        );
+                        setWhatDrawsThemToPlayer(hydratedCharacter.whatDrawsThemToPlayer ?? '');
+                        setRecentMemoryText((hydratedCharacter.recentMemory ?? []).join('\n'));
+                        setEditing(true);
+                      }}
+                      className="text-[11px] font-semibold text-sky-400 hover:underline"
+                    >
+                      Edit Depth
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div className="rounded-xl border border-white/[0.08] bg-[#09090B] p-3">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-400">
+                        Core Values
+                      </p>
+                      <ul className="mt-1.5 space-y-1 text-xs text-zinc-200">
+                        {(hydratedCharacter.coreValues ?? []).map((val, idx) => (
+                          <li key={idx} className="leading-snug">
+                            • {val}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <div className="rounded-xl border border-white/[0.08] bg-[#09090B] p-3">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-amber-400">
+                        Flaws &amp; Triggers
+                      </p>
+                      <ul className="mt-1.5 space-y-1 text-xs text-zinc-200">
+                        {(hydratedCharacter.flawsAndTriggers ?? []).map((flaw, idx) => (
+                          <li key={idx} className="leading-snug">
+                            • {flaw}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 rounded-xl border border-white/[0.08] bg-[#09090B] p-3">
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-sky-400">
+                        Public vs. Private Persona
+                      </p>
+                      <p className="mt-1 text-xs leading-relaxed text-zinc-200">
+                        {hydratedCharacter.publicMaskVsPrivateSelf}
+                      </p>
+                    </div>
+                    <div className="border-t border-white/[0.06] pt-2">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-fuchsia-400">
+                        Why They&apos;re Drawn to You
+                      </p>
+                      <p className="mt-1 text-xs leading-relaxed text-zinc-200">
+                        {hydratedCharacter.whatDrawsThemToPlayer}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-white/[0.08] bg-[#09090B] p-3">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                      Recent Memory ({(hydratedCharacter.recentMemory ?? []).length}/
+                      {MAX_CHARACTER_RECENT_MEMORY})
+                    </p>
+                    {(hydratedCharacter.recentMemory ?? []).length === 0 ? (
+                      <p className="mt-1 text-xs text-zinc-500">
+                        No shared moments logged yet—DM, comment back-and-forth, or run an Activity
+                        together to build memory.
+                      </p>
+                    ) : (
+                      <ul className="mt-1.5 space-y-1 text-xs text-zinc-300">
+                        {(hydratedCharacter.recentMemory ?? []).map((note, idx) => (
+                          <li key={idx} className="leading-snug">
+                            • {note}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {/* Inline Character Editor */}
               {editing && (
                 <form
@@ -838,6 +977,76 @@ export default function AccountModal({
                           />
                         </div>
                       </div>
+
+                      {!character.isNewsAccount && (
+                        <div className="space-y-3 rounded-2xl border border-white/[0.1] bg-[#09090B] p-3.5">
+                          <p className="text-xs font-bold text-white">
+                            Character Depth &amp; Memory
+                          </p>
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <div>
+                              <label className="mb-1 block text-xs font-semibold text-zinc-300">
+                                Core Values (one per line)
+                              </label>
+                              <textarea
+                                rows={3}
+                                value={coreValuesText}
+                                onChange={(e) => setCoreValuesText(e.target.value)}
+                                placeholder="e.g. Never betrays inner circle"
+                                className="w-full rounded-xl border border-white/[0.12] bg-black px-3 py-2 text-xs text-white placeholder:text-zinc-500"
+                              />
+                            </div>
+                            <div>
+                              <label className="mb-1 block text-xs font-semibold text-zinc-300">
+                                Flaws &amp; Triggers (one per line)
+                              </label>
+                              <textarea
+                                rows={3}
+                                value={flawsAndTriggersText}
+                                onChange={(e) => setFlawsAndTriggersText(e.target.value)}
+                                placeholder="e.g. Defensive when embarrassed in public"
+                                className="w-full rounded-xl border border-white/[0.12] bg-black px-3 py-2 text-xs text-white placeholder:text-zinc-500"
+                              />
+                            </div>
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-xs font-semibold text-zinc-300">
+                              Public vs. Private Persona
+                            </label>
+                            <textarea
+                              rows={2}
+                              value={publicMaskVsPrivateSelf}
+                              onChange={(e) => setPublicMaskVsPrivateSelf(e.target.value)}
+                              placeholder="How their guarded public feed persona contrasts with private DMs & Activities..."
+                              className="w-full rounded-xl border border-white/[0.12] bg-black px-3 py-2 text-xs text-white placeholder:text-zinc-500"
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-xs font-semibold text-zinc-300">
+                              Why They&apos;re Drawn to You
+                            </label>
+                            <textarea
+                              rows={2}
+                              value={whatDrawsThemToPlayer}
+                              onChange={(e) => setWhatDrawsThemToPlayer(e.target.value)}
+                              placeholder="What makes the protagonist intriguing, compelling, or hard to ignore..."
+                              className="w-full rounded-xl border border-white/[0.12] bg-black px-3 py-2 text-xs text-white placeholder:text-zinc-500"
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-xs font-semibold text-zinc-300">
+                              Recent Memory (one note per line, max {MAX_CHARACTER_RECENT_MEMORY})
+                            </label>
+                            <textarea
+                              rows={3}
+                              value={recentMemoryText}
+                              onChange={(e) => setRecentMemoryText(e.target.value)}
+                              placeholder="Automatically records notable DMs, callouts, and Activities..."
+                              className="w-full rounded-xl border border-white/[0.12] bg-black px-3 py-2 text-xs text-white placeholder:text-zinc-500"
+                            />
+                          </div>
+                        </div>
+                      )}
 
                       {!character.isNewsAccount && (
                         <div>

@@ -32,11 +32,16 @@ import {
 } from '@/lib/data/universes';
 import { getApiHeaders } from '@/lib/api-client';
 import ApiKeySettingsModal from './ApiKeySettingsModal';
+import { hydrateCharacterPsychology } from '@/lib/data/character-psychology';
 import {
+  MAX_NEWS_AUTO_COMMENTS,
+  MAX_STUDENT_AUTO_COMMENTS,
   STANDARD_REPUTATION_TARGET,
   advanceQuestProgress,
+  appendRecentMemory,
   applyRelationshipPercentDelta,
   calculateRealisticFollowerGain,
+  canAddAutonomousComment,
   clampRelationshipPercentDelta,
   clampReputation,
   formatCompactNumber,
@@ -187,7 +192,7 @@ function migrateSavedRun(raw: GameState): GameState {
         hpSeed.personality.includes('Waldorf') &&
         !c.personality.includes('Waldorf');
 
-      return {
+      return hydrateCharacterPsychology({
         ...c,
         ...(shouldUpgradeHpLore && hpSeed
           ? {
@@ -208,7 +213,7 @@ function migrateSavedRun(raw: GameState): GameState {
                 'https://i.pinimg.com/736x/7c/34/49/7c34491a3250a393813b5d42c6583ad8.jpg',
                 'https://i.pinimg.com/736x/f5/37/64/f537641d4ef73df08eefb55aaad6fede.jpg',
               ],
-      };
+      });
     }),
     dmThreads: Array.isArray(raw.dmThreads) ? raw.dmThreads : [],
     activityHistory: Array.isArray(raw.activityHistory) ? raw.activityHistory : [],
@@ -259,8 +264,11 @@ export default function StatusPulseApp() {
   const isApplyingCloudRunRef = useRef<boolean>(false);
   const syncInFlightRef = useRef<Promise<boolean> | null>(null);
   const pendingImmediateSyncRef = useRef<boolean>(false);
+  // Strictly PUBLIC feed actions (never private DMs or private un-leaked scenes)
   const recentPlayerActionsRef = useRef<string[]>([]);
   const lastPlayerActionAtRef = useRef<string>('');
+  // Per-character timestamp for direct DMs so DMing NPC B never refreshes/leaks into NPC A's thought bubble
+  const lastDmAtByCharRef = useRef<Record<string, string>>({});
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastCloudCheckAtRef = useRef<number>(0);
   const isApplyingCloudRef = useRef<boolean>(false);
@@ -1663,11 +1671,10 @@ export default function StatusPulseApp() {
     const leakHeadline =
       options?.leakHeadline?.trim() || 'SPOTTED: Gossip Girl Exclusive Blast';
 
-    recordPlayerAction(
-      effectiveAsGossipGirl
-        ? `Secretly posted anonymous Gossip Girl blast (NPCs don't know it was ${gameState.player.name}): "${content.slice(0, 100)}"`
-        : `Published feed post: "${content.slice(0, 100)}"`,
-    );
+    // Only record PUBLIC posts into shared feed history (secret Gossip Girl blasts stay anonymous)
+    if (!effectiveAsGossipGirl) {
+      recordPlayerAction(`Published feed post: "${content.slice(0, 100)}"`);
+    }
     const currentAct = gameState.acts.find((a) => a.actNumber === gameState.currentActNumber);
     const res = await fetch('/api/ai/post-reactions', {
       method: 'POST',
@@ -1717,15 +1724,15 @@ export default function StatusPulseApp() {
         ? Math.floor(420 + Math.random() * 880)
         : Math.floor(45 + followerDelta * 0.25),
       isLikedByPlayer: false,
-      comments: data.comments ?? [],
+      comments: (data.comments ?? []).slice(
+        0,
+        effectiveAsGossipGirl ? MAX_NEWS_AUTO_COMMENTS : MAX_STUDENT_AUTO_COMMENTS,
+      ),
       followerDelta,
     };
 
-    const newsWires = gameState.characters.filter((c) => c.isNewsAccount && !c.isBlocked);
-    const fallbackWire = newsWires[0];
-    const extraLeakPost: FeedPost | null = effectiveAsGossipGirl
-      ? null
-      : data.newsLeak
+    const extraLeakPost: FeedPost | null =
+      !effectiveAsGossipGirl && data.newsLeak
         ? {
             id: `leak-${Date.now()}`,
             authorId: data.newsLeak.authorId,
@@ -1736,25 +1743,9 @@ export default function StatusPulseApp() {
             dayNumber: gameState.dayNumber,
             likes: Math.floor(240 + Math.random() * 600),
             isLikedByPlayer: false,
-            comments: data.newsLeak.comments ?? [],
+            comments: (data.newsLeak.comments ?? []).slice(0, MAX_NEWS_AUTO_COMMENTS),
           }
-        : fallbackWire
-          ? {
-              id: `leak-auto-${Date.now()}`,
-              authorId: fallbackWire.id,
-              isLeak: true,
-              leakHeadline: `CAMPUS WATCH: ${gameState.player.name} Draws Eyes Across ${activeUniverse.name}`,
-              content: `SPOTTED: ${gameState.player.name} (${gameState.player.handle}) just dropped a new update${image ? ' with photo evidence' : ''}: "${content.slice(0, 120)}". Half the corridors are already dissecting what this means.`,
-              timestamp: 'Just now',
-              dayNumber: gameState.dayNumber,
-              likes: Math.floor(190 + Math.random() * 480),
-              isLikedByPlayer: false,
-              comments: (data.comments ?? []).slice(0, 3).map((c: FeedPost['comments'][number], idx: number) => ({
-                ...c,
-                id: `auto-leak-cmt-${Date.now()}-${idx}`,
-              })),
-            }
-          : null;
+        : null;
 
     pushUndoSnapshot(effectiveAsGossipGirl ? 'Gossip Girl Blast' : 'Publish Post');
     pendingImmediateSyncRef.current = true;
@@ -1848,7 +1839,10 @@ export default function StatusPulseApp() {
           effectiveAsGossipGirl && gossipGirlChar && c.id === gossipGirlChar.id;
         const deltaPct = relMap.get(c.id);
         const thought = thoughtMap.get(c.id);
-        if (!deltaPct && !thought && !isGgTarget) return c;
+        const isProactiveDm = !effectiveAsGossipGirl && proactiveDmSender?.id === c.id;
+        const shouldRecordPostMemory =
+          !effectiveAsGossipGirl && !c.isNewsAccount && (Boolean(deltaPct) || isProactiveDm);
+        if (!deltaPct && !thought && !isGgTarget && !shouldRecordPostMemory) return c;
         let nextScore = c.relationshipScore;
         if (deltaPct) {
           const applied = applyRelationshipPercentDelta(c.relationshipScore, deltaPct);
@@ -1871,6 +1865,14 @@ export default function StatusPulseApp() {
           ...(isGgTarget ? { followers: c.followers + followerDelta } : {}),
           relationshipScore: nextScore,
           ...(thought ? { thoughtBubble: thought, thoughtUpdatedAt: thoughtTimestamp } : {}),
+          ...(shouldRecordPostMemory
+            ? {
+                recentMemory: appendRecentMemory(
+                  c.recentMemory,
+                  `Day ${prev.dayNumber} post: Reacted to your post "${content.slice(0, 68)}"`,
+                ),
+              }
+            : {}),
         };
       });
 
@@ -1982,9 +1984,9 @@ export default function StatusPulseApp() {
     };
   };
 
-  // Finalizing Activity updates Reputation & Unified Friendship (+/-3% max), records thoughts & Activity History, and leaks ONLY through Anonymous News Accounts
+  // Finalizing Activity updates Reputation, Unified Friendship (+/-3% max), Attendee recentMemory & Activity History, and leaks ONLY through Anonymous News Accounts.
+  // Note: NPC thought bubbles strictly come from public feed Posts and direct DMs (never mutated from private Activity scenes).
   const handleFinalizeActivity = (draft: ActivityDraft) => {
-    recordPlayerAction(`Activity (${draft.timeSetting}): ${draft.summary.slice(0, 100)}`);
     pushUndoSnapshot(`Activity (${draft.timeSetting})`);
     pendingImmediateSyncRef.current = true;
     setGameState((prev) => {
@@ -2013,7 +2015,7 @@ export default function StatusPulseApp() {
         likes: Math.floor(420 + Math.random() * 900),
         isLikedByPlayer: false,
         followerDelta: leakFollowerGain,
-        comments: draft.leakComments ?? [],
+        comments: (draft.leakComments ?? []).slice(0, MAX_NEWS_AUTO_COMMENTS),
       };
 
       const historyEntry: CompletedActivity = {
@@ -2031,19 +2033,12 @@ export default function StatusPulseApp() {
         leakAuthorId: leakAuthor.id,
       };
 
-      const thoughtTimestamp = new Date().toISOString();
-      const thoughtMap = new Map<string, string>();
-      for (const tu of draft.thoughtUpdates ?? []) {
-        if (tu?.characterId && tu?.thought?.trim()) {
-          thoughtMap.set(tu.characterId, tu.thought.trim());
-        }
-      }
-
+      const attendeeIdSet = new Set(draft.attendeeIds);
       const shiftNotifs: AppNotification[] = [];
       const nextCharacters = prev.characters.map((c) => {
         const deltaPct = draft.relationshipDeltas[c.id];
-        const nextThought = thoughtMap.get(c.id);
-        if (!deltaPct && !nextThought) return c;
+        const attended = attendeeIdSet.has(c.id) && !c.isNewsAccount;
+        if (!deltaPct && !attended) return c;
         let nextScore = c.relationshipScore;
         if (deltaPct) {
           const applied = applyRelationshipPercentDelta(c.relationshipScore, deltaPct);
@@ -2063,7 +2058,14 @@ export default function StatusPulseApp() {
         return {
           ...c,
           relationshipScore: nextScore,
-          ...(nextThought ? { thoughtBubble: nextThought, thoughtUpdatedAt: thoughtTimestamp } : {}),
+          ...(attended
+            ? {
+                recentMemory: appendRecentMemory(
+                  c.recentMemory,
+                  `Day ${prev.dayNumber} (${draft.timeSetting}): ${draft.summary.slice(0, 88)}`,
+                ),
+              }
+            : {}),
         };
       });
 
@@ -2139,11 +2141,27 @@ export default function StatusPulseApp() {
     text: string,
     replyToHandle?: string,
     image?: string,
+    replyToCommentId?: string,
   ) => {
-    let targetPost: FeedPost | undefined;
-    const localPlayer = gameState?.player;
-    const localChars = gameState?.characters;
+    const liveState = gameStateRef.current ?? gameState;
+    const targetPost = liveState?.posts.find((p) => p.id === postId);
+    const localPlayer = liveState?.player;
+    const localChars = liveState?.characters;
     const localUniverse = activeUniverse;
+
+    if (!targetPost || !localPlayer || !localChars) return;
+
+    const playerCommentId = `cmt-player-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const playerComment = {
+      id: playerCommentId,
+      authorId: localPlayer.id,
+      text,
+      ...(image ? { image } : {}),
+      timestamp: 'Just now',
+      replyToCommentId,
+      replyToHandle,
+      likes: 1,
+    };
 
     recordPlayerAction(
       `Commented${replyToHandle ? ` to ${replyToHandle}` : ''}${image ? ' [with photo]' : ''}: "${text.slice(0, 90)}"`,
@@ -2153,23 +2171,11 @@ export default function StatusPulseApp() {
     pendingImmediateSyncRef.current = true;
     setGameState((prev) => {
       if (!prev) return prev;
-      targetPost = prev.posts.find((p) => p.id === postId);
       const posts = prev.posts.map((p) => {
         if (p.id !== postId) return p;
         return {
           ...p,
-          comments: [
-            ...p.comments,
-            {
-              id: `cmt-player-${Date.now()}`,
-              authorId: prev.player.id,
-              text,
-              ...(image ? { image } : {}),
-              timestamp: 'Just now',
-              replyToHandle,
-              likes: 1,
-            },
-          ],
+          comments: [...p.comments, playerComment],
         };
       });
       return applyQuestAction(
@@ -2185,11 +2191,9 @@ export default function StatusPulseApp() {
       );
     });
 
-    if (!targetPost || !localPlayer || !localChars) return;
-
     setReplyingPostIds((prev) => (prev.includes(postId) ? prev : [...prev, postId]));
     try {
-      const currentAct = gameState?.acts.find((a) => a.actNumber === gameState?.currentActNumber);
+      const currentAct = liveState.acts.find((a) => a.actNumber === liveState.currentActNumber);
       const res = await fetch('/api/ai/thread-reply', {
         method: 'POST',
         headers: getApiHeaders(),
@@ -2200,7 +2204,9 @@ export default function StatusPulseApp() {
           postContent: targetPost.content,
           postAuthorId: targetPost.authorId,
           replyToHandle,
-          existingComments: targetPost.comments,
+          replyToCommentId,
+          playerCommentId,
+          existingComments: [...targetPost.comments, playerComment],
           playerCommentText: text,
           hasImage: Boolean(image),
           characters: localChars,
@@ -2208,7 +2214,15 @@ export default function StatusPulseApp() {
         }),
       });
       const data = await res.json();
-      if (res.ok && Array.isArray(data.comments) && data.comments.length > 0) {
+      if (!res.ok) {
+        pushToast(
+          'Reply Engine Busy',
+          data?.error || 'Cast replies could not load right now — try commenting again.',
+          'warning',
+        );
+        return;
+      }
+      if (Array.isArray(data.comments) && data.comments.length > 0) {
         pendingImmediateSyncRef.current = true;
         const thoughtTimestamp = new Date().toISOString();
         const thoughtMap = new Map<string, string>();
@@ -2225,13 +2239,23 @@ export default function StatusPulseApp() {
           }
         }
 
+        const chainedComments = (data.comments as FeedPost['comments']).map((c) =>
+          c.replyToCommentId
+            ? c
+            : {
+                ...c,
+                replyToCommentId: playerCommentId,
+                replyToHandle: c.replyToHandle || localPlayer.handle,
+              },
+        );
+
         setGameState((prev) => {
           if (!prev) return prev;
           let posts = prev.posts.map((p) => {
             if (p.id !== postId) return p;
             return {
               ...p,
-              comments: [...p.comments, ...data.comments],
+              comments: [...p.comments, ...chainedComments],
             };
           });
           const shiftNotifs: AppNotification[] = [];
@@ -2267,10 +2291,18 @@ export default function StatusPulseApp() {
             }
           }
 
+          const normalizedReplyHandle = replyToHandle?.trim().toLowerCase();
+          const postAuthorId = targetPost.authorId;
           const characters = prev.characters.map((c) => {
             const deltaPct = relMap.get(c.id);
             const thought = thoughtMap.get(c.id);
-            if (!deltaPct && !thought) return c;
+            const wasDirectlyAddressed =
+              !c.isNewsAccount &&
+              (Boolean(deltaPct) ||
+                c.id === postAuthorId ||
+                (Boolean(normalizedReplyHandle) &&
+                  c.handle.trim().toLowerCase() === normalizedReplyHandle));
+            if (!deltaPct && !thought && !wasDirectlyAddressed) return c;
             let nextScore = c.relationshipScore;
             if (deltaPct) {
               const applied = applyRelationshipPercentDelta(c.relationshipScore, deltaPct);
@@ -2292,6 +2324,14 @@ export default function StatusPulseApp() {
               ...c,
               relationshipScore: nextScore,
               ...(thought ? { thoughtBubble: thought, thoughtUpdatedAt: thoughtTimestamp } : {}),
+              ...(wasDirectlyAddressed
+                ? {
+                    recentMemory: appendRecentMemory(
+                      c.recentMemory,
+                      `Day ${prev.dayNumber} comments: You replied "${text.slice(0, 74)}"`,
+                    ),
+                  }
+                : {}),
             };
           });
           return {
@@ -2302,8 +2342,12 @@ export default function StatusPulseApp() {
           };
         });
       }
-    } catch {
-      // Graceful fallback
+    } catch (err) {
+      pushToast(
+        'Reply Engine Unavailable',
+        err instanceof Error ? err.message : 'Could not fetch cast replies right now.',
+        'warning',
+      );
     } finally {
       setReplyingPostIds((prev) => prev.filter((id) => id !== postId));
     }
@@ -2323,35 +2367,6 @@ export default function StatusPulseApp() {
         timestamp: 'Just now',
         viewedByPlayer: true,
       };
-      const gossipWire = prev.characters.find((c) => c.isNewsAccount && !c.isBlocked);
-      const nonNews = prev.characters.filter((c) => !c.isNewsAccount && !c.isBlocked);
-      const nextPosts = gossipWire
-        ? [
-            {
-              id: `leak-story-${Date.now()}`,
-              authorId: gossipWire.id,
-              isLeak: true,
-              leakHeadline: `STORY WATCH: ${prev.player.name} Drops New Story Snapshot`,
-              content: `SPOTTED ON STORIES: ${prev.player.name} (${prev.player.handle}) just posted a new story—"${caption}". Our campus sources say certain people already screenshotted it within ten seconds.`,
-              timestamp: 'Just now',
-              dayNumber: prev.dayNumber,
-              likes: Math.floor(175 + Math.random() * 420),
-              isLikedByPlayer: false,
-              comments: nonNews.slice(0, 2).map((c, idx) => ({
-                id: `story-leak-cmt-${Date.now()}-${idx}`,
-                authorId: c.id,
-                text:
-                  idx === 0
-                    ? `Wait I literally just saw ${prev.player.handle}'s story too, the timing is wild.`
-                    : `Why does ${gossipWire.handle} screenshot every single story before the ink even dries?`,
-                timestamp: 'Just now',
-                likes: Math.floor(15 + Math.random() * 75),
-              })),
-            },
-            ...prev.posts,
-          ]
-        : prev.posts;
-
       return applyQuestAction(
         {
           ...prev,
@@ -2360,12 +2375,11 @@ export default function StatusPulseApp() {
             galleryPhotos: prependPlayerGalleryPhoto(prev.player.galleryPhotos, image),
           },
           stories: [newStory, ...prev.stories],
-          posts: nextPosts,
         },
         'story',
       );
     });
-    pushToast('Story Shared', 'Your Story is live and anonymous gossip wires took notice.', 'positive');
+    pushToast('Story Shared', 'Your Story is live on the campus bar.', 'positive');
   };
 
   const handleOpenStory = (storyId: string) => {
@@ -2420,9 +2434,8 @@ export default function StatusPulseApp() {
       isFromPlayer: true,
     };
 
-    recordPlayerAction(
-      `Sent DM${image ? ' [with photo]' : ''} to ${recipient.name}: "${text.slice(0, 90)}"`,
-    );
+    // Track direct DM timestamp strictly per character (NEVER push private DMs into global public recentPlayerActionsRef!)
+    lastDmAtByCharRef.current[characterId] = new Date().toISOString();
 
     // Optimistically add player's message and add contact if not yet in dmThreads
     pushUndoSnapshot(`DM to ${recipient.name}`);
@@ -2495,12 +2508,14 @@ export default function StatusPulseApp() {
           : t,
       );
       const rawPctDelta = clampRelationshipPercentDelta(data.relationshipDelta ?? 0);
+      const dmMemoryNote = `Day ${prev.dayNumber} DM: You sent "${text.slice(0, 48)}" — they replied "${String(data.replyText ?? '').slice(0, 52)}"`;
       const characters = prev.characters.map((c) => {
         if (c.id !== characterId) return c;
         const applied = applyRelationshipPercentDelta(c.relationshipScore, rawPctDelta);
         return {
           ...c,
           relationshipScore: applied.nextScore,
+          recentMemory: appendRecentMemory(c.recentMemory, dmMemoryNote),
           ...(nextThought ? { thoughtBubble: nextThought, thoughtUpdatedAt: thoughtTimestamp } : {}),
         };
       });
@@ -2514,51 +2529,8 @@ export default function StatusPulseApp() {
         }),
       ];
 
-      let nextPosts = prev.posts;
-      if (data.gossipLeak?.headline && data.gossipLeak?.content) {
-        const wire = prev.characters.find((c) => c.isNewsAccount && !c.isBlocked);
-        if (wire) {
-          const nonNews = prev.characters.filter(
-            (c) => !c.isNewsAccount && !c.isBlocked && c.id !== recipient.id,
-          );
-          const dmLeakPost: FeedPost = {
-            id: `leak-dm-${Date.now()}`,
-            authorId: wire.id,
-            isLeak: true,
-            leakHeadline: data.gossipLeak.headline,
-            content: data.gossipLeak.content,
-            timestamp: 'Just now',
-            dayNumber: prev.dayNumber,
-            likes: Math.floor(210 + Math.random() * 540),
-            isLikedByPlayer: false,
-            comments: nonNews.slice(0, 2).map((c, idx) => ({
-              id: `dm-leak-cmt-${Date.now()}-${idx}`,
-              authorId: c.id,
-              text:
-                idx === 0
-                  ? `Wait ${prev.player.handle} and ${recipient.handle}?? Somebody spill the rest immediately.`
-                  : `${wire.handle} really has ears in every corridor at this castle.`,
-              timestamp: 'Just now',
-              likes: Math.floor(18 + Math.random() * 90),
-            })),
-          };
-          nextPosts = [dmLeakPost, ...nextPosts];
-          newNotifs.push(
-            makeNotification({
-              category: 'leak',
-              title: dmLeakPost.leakHeadline || `${wire.name} Blind Item`,
-              body: dmLeakPost.content.slice(0, 140),
-              dayNumber: prev.dayNumber,
-              relatedCharacterId: wire.id,
-              relatedPostId: dmLeakPost.id,
-            }),
-          );
-        }
-      }
-
       return {
         ...prev,
-        posts: nextPosts,
         dmThreads,
         characters,
         notifications: [...newNotifs, ...prev.notifications].slice(0, 60),
@@ -2642,6 +2614,12 @@ export default function StatusPulseApp() {
             });
           }
 
+          const authorChar = gameState.characters.find((c) => c.id === p.authorId);
+          const maxComments =
+            Boolean(authorChar?.isNewsAccount) || Boolean(p.isLeak)
+              ? MAX_NEWS_AUTO_COMMENTS
+              : MAX_STUDENT_AUTO_COMMENTS;
+
           return {
             id: `pulse-post-${Date.now()}-${pIdx}`,
             authorId: p.authorId,
@@ -2652,7 +2630,7 @@ export default function StatusPulseApp() {
             dayNumber: gameState.dayNumber,
             likes: Math.floor(140 + Math.random() * 880),
             isLikedByPlayer: false,
-            comments,
+            comments: comments.slice(0, maxComments),
           };
         },
       );
@@ -2696,20 +2674,32 @@ export default function StatusPulseApp() {
             (r: { postIndex: number }) => r.postIndex === idx,
           );
           if (extra.length === 0) return post;
+          const postAuthor = prev.characters.find((c) => c.id === post.authorId);
+          const isNewsPost = Boolean(postAuthor?.isNewsAccount) || Boolean(post.isLeak);
+          const nextComments = [...post.comments];
+          for (let rIdx = 0; rIdx < extra.length; rIdx++) {
+            const r = extra[rIdx] as { authorId: string; text: string };
+            if (
+              !canAddAutonomousComment(
+                { comments: nextComments },
+                isNewsPost,
+                prev.player.id,
+              )
+            ) {
+              break;
+            }
+            nextComments.push({
+              id: `pulse-react-${Date.now()}-${idx}-${rIdx}`,
+              authorId: r.authorId,
+              text: r.text,
+              timestamp: 'Just now',
+              likes: Math.floor(10 + Math.random() * 90),
+            });
+          }
+          if (nextComments.length === post.comments.length) return post;
           return {
             ...post,
-            comments: [
-              ...post.comments,
-              ...extra.map(
-                (r: { authorId: string; text: string }, rIdx: number) => ({
-                  id: `pulse-react-${Date.now()}-${idx}-${rIdx}`,
-                  authorId: r.authorId,
-                  text: r.text,
-                  timestamp: 'Just now',
-                  likes: Math.floor(10 + Math.random() * 90),
-                }),
-              ),
-            ],
+            comments: nextComments,
           };
         });
 
@@ -2854,6 +2844,12 @@ export default function StatusPulseApp() {
             });
           }
 
+          const authorChar = gameState.characters.find((c) => c.id === p.authorId);
+          const maxComments =
+            Boolean(authorChar?.isNewsAccount) || Boolean(p.isLeak)
+              ? MAX_NEWS_AUTO_COMMENTS
+              : MAX_STUDENT_AUTO_COMMENTS;
+
           return {
             id: `nd-post-${Date.now()}-${pIdx}`,
             authorId: p.authorId,
@@ -2864,7 +2860,7 @@ export default function StatusPulseApp() {
             dayNumber: nextDay,
             likes: Math.floor(180 + Math.random() * 1100),
             isLikedByPlayer: false,
-            comments,
+            comments: comments.slice(0, maxComments),
           };
         },
       );
@@ -2988,24 +2984,28 @@ export default function StatusPulseApp() {
 
       setRefreshingThoughtCharId(characterId);
       try {
+        // STRICT KNOWLEDGE ISOLATION: Thought bubbles ONLY see:
+        // (1) Direct DMs strictly between the player and THIS character, and
+        // (2) Public feed posts/comments visible to everyone on campus.
+        // Never include other NPCs' DMs, secret anonymous posts, or private off-feed Activities.
         const dmThread = currentState.dmThreads.find((t) => t.characterId === characterId);
         const recentDmLines = (dmThread?.messages ?? [])
-          .slice(-4)
+          .slice(-6)
           .map((m) => `${m.isFromPlayer ? currentState.player.name : target.name}: ${m.text}`);
-        const sharedActivities = currentState.activityHistory
-          .filter((a) => a.attendeeIds.includes(characterId))
-          .slice(0, 2)
-          .map((a) => `Activity (${a.timeSetting}): ${a.summary}`);
-        const recentConversationSummary = [...sharedActivities, ...recentDmLines].join('\n');
+        const recentConversationSummary = recentDmLines.join('\n');
 
-        const fallbackActions = currentState.posts
+        const publicPosts = currentState.posts
           .filter((p) => p.authorId === currentState.player.id)
-          .slice(0, 3)
-          .map((p) => `Posted: "${p.content.slice(0, 80)}"`);
+          .slice(0, 4)
+          .map((p) => `Public post by ${currentState.player.name}: "${p.content.slice(0, 90)}"`);
+        const publicFeedActions = recentPlayerActionsRef.current.filter(
+          (entry) =>
+            !entry.startsWith('Sent DM') &&
+            !entry.startsWith('Activity (') &&
+            !entry.startsWith('Secretly posted'),
+        );
         const recentPlayerActions =
-          recentPlayerActionsRef.current.length > 0
-            ? recentPlayerActionsRef.current
-            : fallbackActions;
+          publicFeedActions.length > 0 ? publicFeedActions : publicPosts;
 
         const currentAct = currentState.acts.find(
           (a) => a.actNumber === currentState.currentActNumber,
@@ -3062,11 +3062,13 @@ export default function StatusPulseApp() {
       if (!target || target.isNewsAccount || target.isBlocked) return;
 
       const needsInitialThought = !target.thoughtBubble;
-      const hasNewPlayerActivity = Boolean(
-        lastPlayerActionAtRef.current &&
-          (!target.thoughtUpdatedAt || target.thoughtUpdatedAt < lastPlayerActionAtRef.current),
+      const lastDirectDmAt = lastDmAtByCharRef.current[charId] ?? '';
+      const latestRelevantAt =
+        [lastPlayerActionAtRef.current, lastDirectDmAt].filter(Boolean).sort().pop() ?? '';
+      const hasNewRelevantActivity = Boolean(
+        latestRelevantAt && (!target.thoughtUpdatedAt || target.thoughtUpdatedAt < latestRelevantAt),
       );
-      if (needsInitialThought || hasNewPlayerActivity) {
+      if (needsInitialThought || hasNewRelevantActivity) {
         void refreshCharacterThought(charId);
       }
     },

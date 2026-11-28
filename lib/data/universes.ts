@@ -1,5 +1,6 @@
 import type { Character, GameMode, GameState, QuestItem, StoryAct, UniverseConfig } from '../types';
 import { makePortraitSvg } from '../avatars';
+import { hydrateCharacterPsychology } from './character-psychology';
 import {
   GOSSIP_GIRL_CHARACTER,
   HP_30_ACTS,
@@ -12,19 +13,20 @@ import {
 export { GOSSIP_GIRL_CHARACTER };
 
 export function ensureGossipGirlInCharacters(characters: Character[]): Character[] {
-  const hasGossipGirl = characters.some(
+  const hydrated = characters.map((c) => hydrateCharacterPsychology(c));
+  const hasGossipGirl = hydrated.some(
     (c) =>
       c.id === GOSSIP_GIRL_CHARACTER.id ||
       c.handle.trim().toLowerCase() === '@gossipgirl' ||
       c.name.trim().toLowerCase() === 'gossip girl',
   );
-  if (hasGossipGirl) return characters;
+  if (hasGossipGirl) return hydrated;
   return [
-    ...characters,
-    {
+    ...hydrated,
+    hydrateCharacterPsychology({
       ...GOSSIP_GIRL_CHARACTER,
       relationshipScore: 0,
-    },
+    }),
   ];
 }
 
@@ -79,7 +81,7 @@ function makeGenericActs(universeName: string, leadHook: string): StoryAct[] {
   });
 }
 
-export const PREBUILT_UNIVERSES: UniverseConfig[] = [
+const RAW_PREBUILT_UNIVERSES: UniverseConfig[] = [
   {
     id: 'harry-potter',
     name: 'Harry Potter Universe',
@@ -769,6 +771,11 @@ export const PREBUILT_UNIVERSES: UniverseConfig[] = [
   },
 ];
 
+export const PREBUILT_UNIVERSES: UniverseConfig[] = RAW_PREBUILT_UNIVERSES.map((u) => ({
+  ...u,
+  characters: u.characters.map((c) => hydrateCharacterPsychology(c)),
+}));
+
 export function createInitialGameState(params: {
   universe: UniverseConfig;
   gameMode: GameMode;
@@ -824,20 +831,22 @@ export function createInitialGameState(params: {
     ],
   };
 
-  const characters = ensureGossipGirlInCharacters(universe.characters).map((c) => ({
-    ...c,
-    relationshipScore: 0,
-    galleryPhotos:
-      c.galleryPhotos && c.galleryPhotos.length > 0
-        ? c.galleryPhotos
-        : [
-            'https://i.pinimg.com/736x/48/a6/9e/48a69e3a2bb373e86aa21370fa83ed84.jpg',
-            'https://i.pinimg.com/736x/77/03/6c/77036c43c54f0fe9d6e5f39390775ee6.jpg',
-            'https://i.pinimg.com/originals/c2/f7/c6/c2f7c6a82f34bb3f3c9c96682e992687.jpg',
-            'https://i.pinimg.com/736x/7c/34/49/7c34491a3250a393813b5d42c6583ad8.jpg',
-            'https://i.pinimg.com/736x/f5/37/64/f537641d4ef73df08eefb55aaad6fede.jpg',
-          ],
-  }));
+  const characters = ensureGossipGirlInCharacters(universe.characters).map((c) =>
+    hydrateCharacterPsychology({
+      ...c,
+      relationshipScore: 0,
+      galleryPhotos:
+        c.galleryPhotos && c.galleryPhotos.length > 0
+          ? c.galleryPhotos
+          : [
+              'https://i.pinimg.com/736x/48/a6/9e/48a69e3a2bb373e86aa21370fa83ed84.jpg',
+              'https://i.pinimg.com/736x/77/03/6c/77036c43c54f0fe9d6e5f39390775ee6.jpg',
+              'https://i.pinimg.com/originals/c2/f7/c6/c2f7c6a82f34bb3f3c9c96682e992687.jpg',
+              'https://i.pinimg.com/736x/7c/34/49/7c34491a3250a393813b5d42c6583ad8.jpg',
+              'https://i.pinimg.com/736x/f5/37/64/f537641d4ef73df08eefb55aaad6fede.jpg',
+            ],
+    }),
+  );
   const posts = universe.initialPosts.map((p) => ({
     ...p,
     comments: p.comments.map((c) => ({ ...c })),

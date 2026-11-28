@@ -16,6 +16,7 @@ import AvatarImage from './AvatarImage';
 import { getApiHeaders } from '@/lib/api-client';
 import { DEFAULT_GALLERY_PHOTOS } from './AccountModal';
 import { compressImageFile } from '@/lib/image-compression';
+import { hydrateCharacterPsychology } from '@/lib/data/character-psychology';
 
 interface CharacterCreatorModalProps {
   universeName: string;
@@ -38,6 +39,10 @@ export default function CharacterCreatorModal({
   const [role, setRole] = useState('');
   const [bio, setBio] = useState('');
   const [personality, setPersonality] = useState('');
+  const [coreValuesText, setCoreValuesText] = useState('');
+  const [flawsAndTriggersText, setFlawsAndTriggersText] = useState('');
+  const [publicMaskVsPrivateSelf, setPublicMaskVsPrivateSelf] = useState('');
+  const [whatDrawsThemToPlayer, setWhatDrawsThemToPlayer] = useState('');
   const [specialDynamic, setSpecialDynamic] = useState<string>('Friends');
   const [relationshipScore, setRelationshipScore] = useState(0);
   const [dmFrequency, setDmFrequency] = useState<DMFrequency>('medium');
@@ -75,6 +80,12 @@ export default function CharacterCreatorModal({
       setRole(data.role || '');
       setBio(data.bio || '');
       setPersonality(data.personality || '');
+      setCoreValuesText(Array.isArray(data.coreValues) ? data.coreValues.join('\n') : '');
+      setFlawsAndTriggersText(
+        Array.isArray(data.flawsAndTriggers) ? data.flawsAndTriggers.join('\n') : '',
+      );
+      setPublicMaskVsPrivateSelf(data.publicMaskVsPrivateSelf || '');
+      setWhatDrawsThemToPlayer(data.whatDrawsThemToPlayer || '');
       setSpecialDynamic(data.specialDynamic || 'Friends');
       setRelationshipScore(0);
       if (data.dmFrequency === 'low' || data.dmFrequency === 'medium' || data.dmFrequency === 'high') {
@@ -146,22 +157,37 @@ export default function CharacterCreatorModal({
       return;
     }
     const cleanHandle = handle.trim().startsWith('@') ? handle.trim() : `@${handle.trim()}`;
-    onCreate({
-      id: `custom-char-${Date.now()}`,
-      name: name.trim(),
-      handle: cleanHandle,
-      role: role.trim(),
-      bio: bio.trim() || `${role.trim()} in ${universeName}.`,
-      avatar,
-      personality: personality.trim(),
-      isNewsAccount,
-      followers: Math.floor(2500 + Math.random() * 45000),
-      reputation: 70,
-      relationshipScore: clampRelationship(relationshipScore),
-      specialDynamic: specialDynamic.trim() || 'Acquaintance',
-      dmFrequency: isNewsAccount ? 'low' : dmFrequency,
-      galleryPhotos: galleryPhotos.filter((u) => u.trim().length > 0).slice(0, 5),
-    });
+    const parseLines = (raw: string) =>
+      raw
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0)
+        .slice(0, 5);
+    const parsedValues = parseLines(coreValuesText);
+    const parsedFlaws = parseLines(flawsAndTriggersText);
+    onCreate(
+      hydrateCharacterPsychology({
+        id: `custom-char-${Date.now()}`,
+        name: name.trim(),
+        handle: cleanHandle,
+        role: role.trim(),
+        bio: bio.trim() || `${role.trim()} in ${universeName}.`,
+        avatar,
+        personality: personality.trim(),
+        coreValues: parsedValues.length > 0 ? parsedValues : undefined,
+        flawsAndTriggers: parsedFlaws.length > 0 ? parsedFlaws : undefined,
+        publicMaskVsPrivateSelf: publicMaskVsPrivateSelf.trim() || undefined,
+        whatDrawsThemToPlayer: whatDrawsThemToPlayer.trim() || undefined,
+        recentMemory: [],
+        isNewsAccount,
+        followers: Math.floor(2500 + Math.random() * 45000),
+        reputation: 70,
+        relationshipScore: clampRelationship(relationshipScore),
+        specialDynamic: specialDynamic.trim() || 'Acquaintance',
+        dmFrequency: isNewsAccount ? 'low' : dmFrequency,
+        galleryPhotos: galleryPhotos.filter((u) => u.trim().length > 0).slice(0, 5),
+      }),
+    );
     onClose();
   };
 
@@ -291,7 +317,7 @@ export default function CharacterCreatorModal({
 
           <div>
             <label className="mb-1 block text-xs font-semibold text-zinc-300">
-              Personality (Shapes AI posts, comments & DMs)
+              Personality (Shapes AI posts, comments &amp; DMs)
             </label>
             <textarea
               rows={2}
@@ -301,6 +327,64 @@ export default function CharacterCreatorModal({
               className="w-full rounded-xl border border-white/[0.12] bg-black px-3 py-2 text-sm text-white placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
             />
           </div>
+
+          {!isNewsAccount && (
+            <div className="space-y-3 rounded-2xl border border-white/[0.1] bg-black p-3.5">
+              <p className="text-xs font-bold text-white">
+                Character Depth (Optional · AI fills automatically)
+              </p>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-zinc-300">
+                    Core Values (one per line)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={coreValuesText}
+                    onChange={(e) => setCoreValuesText(e.target.value)}
+                    placeholder="2-3 lines they won't cross..."
+                    className="w-full rounded-xl border border-white/[0.12] bg-[#09090B] px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-zinc-300">
+                    Flaws &amp; Triggers (one per line)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={flawsAndTriggersText}
+                    onChange={(e) => setFlawsAndTriggersText(e.target.value)}
+                    placeholder="Insecurities, pride, blind spots..."
+                    className="w-full rounded-xl border border-white/[0.12] bg-[#09090B] px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-zinc-300">
+                  Public vs. Private Persona
+                </label>
+                <textarea
+                  rows={2}
+                  value={publicMaskVsPrivateSelf}
+                  onChange={(e) => setPublicMaskVsPrivateSelf(e.target.value)}
+                  placeholder="How they act on the feed vs. privately in DMs & Activities..."
+                  className="w-full rounded-xl border border-white/[0.12] bg-[#09090B] px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-zinc-300">
+                  Why They&apos;re Drawn to You
+                </label>
+                <textarea
+                  rows={2}
+                  value={whatDrawsThemToPlayer}
+                  onChange={(e) => setWhatDrawsThemToPlayer(e.target.value)}
+                  placeholder="Curiosity, rivalry spark, shared secret, protective instinct..."
+                  className="w-full rounded-xl border border-white/[0.12] bg-[#09090B] px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
+                />
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>

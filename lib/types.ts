@@ -37,6 +37,11 @@ export interface Character {
   galleryPhotos?: string[];
   thoughtBubble?: string;
   thoughtUpdatedAt?: string;
+  coreValues?: string[];
+  flawsAndTriggers?: string[];
+  publicMaskVsPrivateSelf?: string;
+  whatDrawsThemToPlayer?: string;
+  recentMemory?: string[];
 }
 
 export interface FeedComment {

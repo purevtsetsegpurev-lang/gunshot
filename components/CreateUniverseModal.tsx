@@ -5,6 +5,7 @@ import { Sparkles, X } from 'lucide-react';
 import type { DMFrequency, StoryAct, UniverseConfig } from '@/lib/types';
 import { makePortraitSvg } from '@/lib/avatars';
 import { getApiHeaders } from '@/lib/api-client';
+import { hydrateCharacterPsychology } from '@/lib/data/character-psychology';
 
 interface CreateUniverseModalProps {
   onClose: () => void;
@@ -82,41 +83,51 @@ export default function CreateUniverseModal({
             role: string;
             bio: string;
             personality: string;
+            coreValues?: string[];
+            flawsAndTriggers?: string[];
+            publicMaskVsPrivateSelf?: string;
+            whatDrawsThemToPlayer?: string;
             specialDynamic: string;
             relationshipScore: number;
             dmFrequency?: DMFrequency;
             isNewsAccount: boolean;
           },
           i: number,
-        ) => ({
-          id: `cu-char-${Date.now()}-${i}`,
-          name: c.name,
-          handle: c.handle.startsWith('@') ? c.handle : `@${c.handle}`,
-          role: c.role,
-          bio: c.bio,
-          avatar: makePortraitSvg(
-            c.name
-              .split(/\s+/)
-              .map((p) => p[0])
-              .join('')
-              .slice(0, 2),
-            '#09090B',
-            '#000000',
-            c.isNewsAccount ? '#FBBF24' : '#1D9BF0',
-          ),
-          personality: c.personality,
-          isNewsAccount: Boolean(c.isNewsAccount),
-          followers: c.isNewsAccount ? 120000 : 18500 + i * 7200,
-          reputation: 72,
-          relationshipScore: 0,
-          specialDynamic: c.specialDynamic || 'Acquaintance',
-          dmFrequency:
-            c.isNewsAccount
-              ? ('low' as const)
-              : c.dmFrequency === 'high' || c.dmFrequency === 'low' || c.dmFrequency === 'medium'
-                ? c.dmFrequency
-                : ('medium' as const),
-        }),
+        ) =>
+          hydrateCharacterPsychology({
+            id: `cu-char-${Date.now()}-${i}`,
+            name: c.name,
+            handle: c.handle.startsWith('@') ? c.handle : `@${c.handle}`,
+            role: c.role,
+            bio: c.bio,
+            avatar: makePortraitSvg(
+              c.name
+                .split(/\s+/)
+                .map((p) => p[0])
+                .join('')
+                .slice(0, 2),
+              '#09090B',
+              '#000000',
+              c.isNewsAccount ? '#FBBF24' : '#1D9BF0',
+            ),
+            personality: c.personality,
+            coreValues: Array.isArray(c.coreValues) ? c.coreValues : undefined,
+            flawsAndTriggers: Array.isArray(c.flawsAndTriggers) ? c.flawsAndTriggers : undefined,
+            publicMaskVsPrivateSelf: c.publicMaskVsPrivateSelf || undefined,
+            whatDrawsThemToPlayer: c.whatDrawsThemToPlayer || undefined,
+            recentMemory: [],
+            isNewsAccount: Boolean(c.isNewsAccount),
+            followers: c.isNewsAccount ? 120000 : 18500 + i * 7200,
+            reputation: 72,
+            relationshipScore: 0,
+            specialDynamic: c.specialDynamic || 'Acquaintance',
+            dmFrequency:
+              c.isNewsAccount
+                ? ('low' as const)
+                : c.dmFrequency === 'high' || c.dmFrequency === 'low' || c.dmFrequency === 'medium'
+                  ? c.dmFrequency
+                  : ('medium' as const),
+          }),
       );
       setGeneratedCast(mappedCast);
     } catch (err) {
@@ -133,7 +144,7 @@ export default function CreateUniverseModal({
       return;
     }
 
-    const cast =
+    const cast = (
       generatedCast && generatedCast.length > 0
         ? generatedCast
         : [
@@ -182,7 +193,8 @@ export default function CreateUniverseModal({
               specialDynamic: 'Frenemies',
               dmFrequency: 'low' as const,
             },
-          ];
+          ]
+    ).map((c) => hydrateCharacterPsychology(c));
 
     const newsAccount = cast.find((c) => c.isNewsAccount) ?? cast[cast.length - 1];
 

@@ -1,5 +1,6 @@
 import type { Character, CodexEntry, FeedComment, FeedPost, QuestItem, StoryAct, StoryItem } from '../types';
 import { makePortraitSvg } from '../avatars';
+import { hydrateCharacterPsychology } from './character-psychology';
 
 function makeQuests(
   actNum: number,
@@ -50,7 +51,7 @@ function makeStudent(s: StudentSeed): Character {
     .slice(0, 2)
     .toUpperCase();
   const pal = HOUSE_PALETTE[s.house];
-  return {
+  return hydrateCharacterPsychology({
     id: s.id,
     name: s.name,
     handle: s.handle,
@@ -65,7 +66,7 @@ function makeStudent(s: StudentSeed): Character {
     specialDynamic: s.specialDynamic,
     dmFrequency: s.dmFrequency,
     faction: s.house,
-  };
+  });
 }
 
 export const HP_CODEX_ENTRIES: CodexEntry[] = [
@@ -1218,7 +1219,7 @@ const STUDENT_SEEDS: StudentSeed[] = [
   },
 ];
 
-export const GOSSIP_GIRL_CHARACTER: Character = {
+export const GOSSIP_GIRL_CHARACTER: Character = hydrateCharacterPsychology({
   id: 'hp-news-gossip-girl',
   name: 'Gossip Girl',
   handle: '@gossipgirl',
@@ -1234,13 +1235,13 @@ export const GOSSIP_GIRL_CHARACTER: Character = {
   specialDynamic: 'Frenemies',
   dmFrequency: 'low',
   faction: 'School Newspaper',
-};
+});
 
 export const HP_CHARACTERS: Character[] = [
   ...STUDENT_SEEDS.map(makeStudent),
   // --- 3 ANONYMOUS STUDENT GOSSIP & SCHOOL NEWSPAPER ACCOUNTS ---
   GOSSIP_GIRL_CHARACTER,
-  {
+  hydrateCharacterPsychology({
     id: 'hp-news-tea',
     name: 'Hogwarts Tea',
     handle: '@hogwartstea',
@@ -1248,7 +1249,7 @@ export const HP_CHARACTERS: Character[] = [
     bio: 'Anonymous hallway tips · Sightings · Unfiltered student leaks. The biggest paper on campus.',
     avatar: makePortraitSvg('HT', '#111827', '#374151', '#FBBF24'),
     personality:
-      'Snarky, omniscient student-run gossip newspaper. Breaks hallway leaks, transfer sightings, and campus scandals that trigger massive 35+ student comment wars.',
+      'Snarky, omniscient student-run gossip newspaper. Breaks hallway leaks, transfer sightings, and campus scandals that spark viral student comment threads.',
     isNewsAccount: true,
     followers: 132000,
     reputation: 41,
@@ -1256,8 +1257,8 @@ export const HP_CHARACTERS: Character[] = [
     specialDynamic: 'Frenemies',
     dmFrequency: 'low',
     faction: 'School Newspaper',
-  },
-  {
+  }),
+  hydrateCharacterPsychology({
     id: 'hp-news-gazette',
     name: 'The Hogwarts Gazette',
     handle: '@hogwarts.gazette',
@@ -1265,7 +1266,7 @@ export const HP_CHARACTERS: Character[] = [
     bio: 'Independent student journalism · Educational Decrees · Quidditch & faculty coverage. Everybody reads it.',
     avatar: makePortraitSvg('HG', '#0F172A', '#1E293B', '#38BDF8'),
     personality:
-      'Sharp, investigative student-run campus newspaper covering Umbridge decrees, exams, professor drama, and late-night leaks—sparking giant campus-wide debates.',
+      'Sharp, investigative student-run campus newspaper covering Umbridge decrees, exams, professor drama, and late-night leaks—sparking campus-wide debates.',
     isNewsAccount: true,
     followers: 189000,
     reputation: 69,
@@ -1273,7 +1274,7 @@ export const HP_CHARACTERS: Character[] = [
     specialDynamic: 'Acquaintance',
     dmFrequency: 'low',
     faction: 'School Newspaper',
-  },
+  }),
 ];
 
 type RawCommentSeed = {
@@ -1290,86 +1291,64 @@ function buildComments(items: RawCommentSeed[]): FeedComment[] {
   return items.map((item) => ({ ...item }));
 }
 
-// 38 distinct student replies on School Newspaper Post #1 (52%+ of 72 students!)
+// 26 distinct Gen-Z student comments on School Newspaper Post #1 (respects MAX_NEWS_AUTO_COMMENTS = 26)
 const TEA_POST_COMMENTS: FeedComment[] = buildComments([
-  { id: 'tea-c-1', authorId: 'hp-pansy', text: 'a Waldorf at Hogwarts?! the House of Waldorf goes back centuries—Slytherin table already has a seat saved for her', timestamp: '21m ago', likes: 284 },
-  { id: 'tea-c-2', authorId: 'hp-draco', text: 'my father mentioned the Waldorf family archives predating the Ministry. finally someone at this castle with actual pure-blood pedigree and standards.', timestamp: '20m ago', replyToCommentId: 'tea-c-1', replyToHandle: '@pansy.velvet', likes: 441 },
-  { id: 'tea-c-3', authorId: 'hp-ginny', text: 'Malfoy rolling out the emerald carpet in under twenty seconds is wild, everybody wants to be in Blair\'s inner circle 😭', timestamp: '19m ago', replyToCommentId: 'tea-c-2', replyToHandle: '@draco.malfoy', likes: 412 },
-  { id: 'tea-c-4', authorId: 'hp-lavender', text: 'Blair Waldorf in our fifth-year classes!! her coat alone just cleared the entire Great Hall aesthetically', timestamp: '19m ago', likes: 162 },
-  { id: 'tea-c-5', authorId: 'hp-hermione', text: 'the Waldorf lineage is cited in three chapters of Modern Magical History. I\'d love to ask her about their New York library collection!', timestamp: '18m ago', replyToCommentId: 'tea-c-1', replyToHandle: '@pansy.velvet', likes: 304 },
-  { id: 'tea-c-6', authorId: 'hp-luna', text: 'her family name hums like very old starlight, and even the owls bowed twice when she passed the courtyard.', timestamp: '18m ago', likes: 197 },
-  { id: 'tea-c-7', authorId: 'hp-harry', text: 'half the Great Hall is already trying to sit next to her—welcome to Hogwarts, Blair', timestamp: '17m ago', likes: 528 },
-  { id: 'tea-c-8', authorId: 'hp-ron', text: 'even Snape didn\'t dare glare when he read the Waldorf name on the parchment roll', timestamp: '17m ago', replyToCommentId: 'tea-c-7', replyToHandle: '@chosen.boy', likes: 215 },
-  { id: 'tea-c-9', authorId: 'hp-justin', text: 'the Eton and Ministry families all know the Waldorf name—massive honor having her in our year', timestamp: '16m ago', likes: 173 },
-  { id: 'tea-c-10', authorId: 'hp-dean', text: 'Manhattan royalty arriving in the Scottish Highlands, someone give her the best spot by the fire', timestamp: '16m ago', replyToCommentId: 'tea-c-9', replyToHandle: '@justin.eton', likes: 149 },
-  { id: 'tea-c-11', authorId: 'hp-seamus', text: 'heard her wandwork in Charms is already effortless', timestamp: '15m ago', likes: 98 },
-  { id: 'tea-c-12', authorId: 'hp-cedric', text: 'welcome to Hogwarts, Blair! if you ever need a tour of the castle grounds or pitch, just say the word.', timestamp: '15m ago', likes: 389 },
-  { id: 'tea-c-13', authorId: 'hp-zacharias', text: 'Diggory already volunteering as personal tour guide, get in line mate', timestamp: '14m ago', replyToCommentId: 'tea-c-12', replyToHandle: '@cedric.golden', likes: 144 },
-  { id: 'tea-c-14', authorId: 'hp-ernie', text: 'as Prefect I extend an official welcome to the esteemed heiress of House Waldorf!', timestamp: '14m ago', likes: 132 },
-  { id: 'tea-c-15', authorId: 'hp-fred', text: 'Ernie busted out the formal Ministry vocabulary for Blair Waldorf in record time', timestamp: '13m ago', replyToCommentId: 'tea-c-14', replyToHandle: '@ernie.prefect', likes: 367 },
-  { id: 'tea-c-16', authorId: 'hp-george', text: 'VIP lifetime discount at Weasleys\' Wizard Wheezes for @blairwaldorf, obviously', timestamp: '13m ago', likes: 291 },
-  { id: 'tea-c-17', authorId: 'hp-parvati', text: 'we need Blair at our table immediately, she\'s already the main character of fifth year', timestamp: '12m ago', likes: 188 },
-  { id: 'tea-c-18', authorId: 'hp-padma', text: 'Ravenclaw study tables are always open for a Waldorf if you want quiet away from the crowd', timestamp: '12m ago', likes: 224 },
-  { id: 'tea-c-19', authorId: 'hp-blaise', text: 'old pure-blood bloodline, impeccable composure. Slytherin knows true status when it walks through the doors.', timestamp: '11m ago', likes: 276 },
-  { id: 'tea-c-20', authorId: 'hp-theo', text: 'the House of Waldorf treaties in the Restricted Section date back to medieval Europe. nobody in Slytherin is underestimating her.', timestamp: '11m ago', likes: 309 },
-  { id: 'tea-c-21', authorId: 'hp-tracey', text: 'first time I\'ve ever seen Draco, Blaise, and Theo all agree on someone on day one', timestamp: '10m ago', replyToCommentId: 'tea-c-20', replyToHandle: '@theo.nott', likes: 218 },
-  { id: 'tea-c-22', authorId: 'hp-astoria', text: 'my sister and I grew up hearing about the Waldorf galas—so excited she\'s finally here!', timestamp: '10m ago', replyToCommentId: 'tea-c-20', replyToHandle: '@theo.nott', likes: 254 },
-  { id: 'tea-c-23', authorId: 'hp-daphne', text: 'finally someone in fifth year who understands heritage and high standards. welcome, Blair.', timestamp: '9m ago', likes: 241 },
-  { id: 'tea-c-24', authorId: 'hp-hannah', text: 'if she ever wants tea or pastries from the kitchens, Hufflepuff has her covered!', timestamp: '9m ago', likes: 165 },
-  { id: 'tea-c-25', authorId: 'hp-susan', text: 'my aunt at the Ministry speaks so highly of the Waldorf family—welcome to Hogwarts!', timestamp: '8m ago', likes: 147 },
-  { id: 'tea-c-26', authorId: 'hp-neville', text: 'saving a spot in Greenhouse Three if you want a peaceful partners table in Herbology!', timestamp: '8m ago', replyToCommentId: 'tea-c-25', replyToHandle: '@susan.justice', likes: 112 },
-  { id: 'tea-c-27', authorId: 'hp-lee', text: 'all four houses competing to impress @blairwaldorf on night one is peak Hogwarts cinema', timestamp: '7m ago', likes: 233 },
-  { id: 'tea-c-28', authorId: 'hp-colin', text: 'the lighting when Blair walked under the Great Hall candles looked like a royal portrait!!', timestamp: '7m ago', likes: 189 },
-  { id: 'tea-c-29', authorId: 'hp-romilda', text: 'every single fifth-year is trying to catch her eye at dinner right now', timestamp: '6m ago', likes: 176 },
-  { id: 'tea-c-30', authorId: 'hp-cho', text: 'welcome to Hogwarts, Blair! let\'s grab butterbeer in Hogsmeade this weekend.', timestamp: '6m ago', likes: 198 },
-  { id: 'tea-c-31', authorId: 'hp-michael', text: 'even the portraits on the grand staircase stood up straighter when she walked by', timestamp: '5m ago', likes: 104 },
-  { id: 'tea-c-32', authorId: 'hp-terry', text: 'ancient runes class is going to be elite with a Waldorf in the room', timestamp: '5m ago', replyToCommentId: 'hp-c-31', likes: 138 },
-  { id: 'tea-c-33', authorId: 'hp-anthony', text: 'as Ravenclaw Prefect, let me know if anyone crowds you in the corridors!', timestamp: '4m ago', likes: 92 },
-  { id: 'tea-c-34', authorId: 'hp-stebbins', text: 'she was effortlessly polite even with fifty people staring in the courtyard', timestamp: '4m ago', likes: 119 },
-  { id: 'tea-c-35', authorId: 'hp-crabbe', text: 'Draco already told us the Waldorf family is top-tier pure-blood royalty, total respect', timestamp: '3m ago', likes: 138 },
-  { id: 'tea-c-36', authorId: 'hp-goyle', text: 'yeah nobody in Slytherin is messing with a Waldorf', timestamp: '3m ago', replyToCommentId: 'tea-c-35', replyToHandle: '@crabbe.dungeons', likes: 129 },
-  { id: 'tea-c-37', authorId: 'hp-cormac', text: 'VIP box seats at the Quidditch pitch have your name on them, Blair', timestamp: '2m ago', likes: 91 },
-  { id: 'tea-c-38', authorId: 'hp-angelina', text: 'ignore Cormac, Blair—you\'re welcome at the captain\'s box anytime!', timestamp: '1m ago', replyToCommentId: 'tea-c-37', replyToHandle: '@cormac.alpha', likes: 287 },
+  { id: 'tea-c-1', authorId: 'hp-pansy', text: 'wait a Waldorf actually transferred here?? ok finally someone who didn’t get dressed in the dark', timestamp: '21m ago', likes: 284 },
+  { id: 'tea-c-2', authorId: 'hp-draco', text: 'the Waldorf archives literally predate half the Ministry. let’s see if she actually lives up to the surname.', timestamp: '20m ago', replyToCommentId: 'tea-c-1', replyToHandle: '@pansy.velvet', likes: 441 },
+  { id: 'tea-c-3', authorId: 'hp-ginny', text: 'malfoy acting nonchalant while already stalking her family tree is sending me 😭', timestamp: '19m ago', replyToCommentId: 'tea-c-2', replyToHandle: '@draco.malfoy', likes: 412 },
+  { id: 'tea-c-4', authorId: 'hp-lavender', text: 'no bc the coat she walked in with just cleared the whole Great Hall ngl', timestamp: '19m ago', likes: 162 },
+  { id: 'tea-c-5', authorId: 'hp-hermione', text: 'House of Waldorf is cited in like three chapters of Modern Magical History… lowkey need to know what’s in their NY library', timestamp: '18m ago', replyToCommentId: 'tea-c-1', replyToHandle: '@pansy.velvet', likes: 304 },
+  { id: 'tea-c-6', authorId: 'hp-luna', text: 'the owls outside literally paused when she walked past, her aura is loud in a weirdly quiet way', timestamp: '18m ago', likes: 197 },
+  { id: 'tea-c-7', authorId: 'hp-harry', text: 'girl hasn’t even unpacked and she’s already front page, thoughts and prayers tbh', timestamp: '17m ago', likes: 528 },
+  { id: 'tea-c-8', authorId: 'hp-ron', text: 'snape didn’t even glare when he saw the surname on the roll call, yeah we’re cooked', timestamp: '17m ago', replyToCommentId: 'tea-c-7', replyToHandle: '@chosen.boy', likes: 215 },
+  { id: 'tea-c-9', authorId: 'hp-justin', text: 'ok Manhattan old money landing in Scotland mid-term?? yeah the gossip cycle is never recovering', timestamp: '16m ago', likes: 173 },
+  { id: 'tea-c-10', authorId: 'hp-dean', text: 'bro she stepped off the carriage like it was fashion week 💀', timestamp: '16m ago', replyToCommentId: 'tea-c-9', replyToHandle: '@justin.eton', likes: 149 },
+  { id: 'tea-c-11', authorId: 'hp-cedric', text: 'half the castle is staring already, give her five minutes to breathe guys lmao', timestamp: '15m ago', likes: 389 },
+  { id: 'tea-c-12', authorId: 'hp-zacharias', text: 'diggory immediately on PR duty, shocking nobody', timestamp: '14m ago', replyToCommentId: 'tea-c-11', replyToHandle: '@cedric.golden', likes: 144 },
+  { id: 'tea-c-13', authorId: 'hp-fred', text: 'ernie’s definitely rehearsing a formal welcome speech in the mirror rn', timestamp: '13m ago', likes: 367 },
+  { id: 'tea-c-14', authorId: 'hp-george', text: 'first person to survive five minutes of Hogwarts Tea without muting it gets free Puking Pastilles', timestamp: '13m ago', replyToCommentId: 'tea-c-13', replyToHandle: '@fred.ww', likes: 291 },
+  { id: 'tea-c-15', authorId: 'hp-parvati', text: 'wait why did she transfer from New York mid-year tho 👀 nobody just leaves Manhattan for Scottish rain', timestamp: '12m ago', likes: 188 },
+  { id: 'tea-c-16', authorId: 'hp-padma', text: 'literally the only real question in this thread and nobody’s answering it', timestamp: '12m ago', replyToCommentId: 'tea-c-15', replyToHandle: '@parvati.divine', likes: 224 },
+  { id: 'tea-c-17', authorId: 'hp-blaise', text: 'old pure-blood name and actual composure. rare combo in this castle tbh.', timestamp: '11m ago', likes: 276 },
+  { id: 'tea-c-18', authorId: 'hp-theo', text: 'there are medieval Waldorf treaties sitting in the Restricted Section. definitely paying attention to this one.', timestamp: '11m ago', likes: 309 },
+  { id: 'tea-c-19', authorId: 'hp-tracey', text: 'first time Draco, Blaise, and Theo didn’t immediately roast a transfer on day one, crazy work', timestamp: '10m ago', replyToCommentId: 'tea-c-18', replyToHandle: '@theo.nott', likes: 218 },
+  { id: 'tea-c-20', authorId: 'hp-astoria', text: 'okay wait she actually looks so put-together, I’m lowkey curious what house she vibes with', timestamp: '10m ago', likes: 254 },
+  { id: 'tea-c-21', authorId: 'hp-daphne', text: 'standards at this school have been on the floor, so welcome I guess. don’t disappoint.', timestamp: '9m ago', likes: 241 },
+  { id: 'tea-c-22', authorId: 'hp-hannah', text: 'imagine getting posted by @hogwartstea before you even eat dinner here 😭', timestamp: '9m ago', likes: 165 },
+  { id: 'tea-c-23', authorId: 'hp-susan', text: 'my aunt at the Ministry actually mentioned the Waldorf family last summer, didn’t expect her to show up in fifth year', timestamp: '8m ago', likes: 147 },
+  { id: 'tea-c-24', authorId: 'hp-lee', text: 'all four houses pretending they don’t care while refreshing her profile every two seconds is peak cinema', timestamp: '7m ago', likes: 233 },
+  { id: 'tea-c-25', authorId: 'hp-cho', text: 'honestly good luck to her surviving Umbridge AND this comment section on day one', timestamp: '6m ago', likes: 198 },
+  { id: 'tea-c-26', authorId: 'hp-angelina', text: 'cool coat and all, just don’t let Cormac corner you near the Quidditch stands lol', timestamp: '2m ago', likes: 287 },
 ]);
 
-// 36 distinct student replies on School Newspaper Post #2 (50% of 72 students!)
+// 26 distinct Gen-Z student comments on School Newspaper Post #2 (respects MAX_NEWS_AUTO_COMMENTS = 26)
 const GAZETTE_POST_COMMENTS: FeedComment[] = buildComments([
-  { id: 'gaz-c-1', authorId: 'hp-hermione', text: 'Educational Decree No. 24 bans every student society without High Inquisitor approval—which directly hurts O.W.L. Defense practice.', timestamp: '1h ago', likes: 482 },
-  { id: 'gaz-c-2', authorId: 'hp-fred', text: 'she even banned exploding snap tournaments near the courtyard. criminal behavior.', timestamp: '59m ago', likes: 345 },
-  { id: 'gaz-c-3', authorId: 'hp-george', text: 'weird how every time she nails a new plaque on the wall our candy sales go up 200%', timestamp: '58m ago', replyToCommentId: 'gaz-c-2', replyToHandle: '@fred.ww', likes: 289 },
-  { id: 'gaz-c-4', authorId: 'hp-harry', text: 'reading Wilbert Slinkhard\'s textbook for DADA is basically watching paint dry while waiting for exams', timestamp: '56m ago', likes: 612 },
-  { id: 'gaz-c-5', authorId: 'hp-ron', text: 'we literally haven\'t cast a single defensive spell in class since September', timestamp: '55m ago', replyToCommentId: 'gaz-c-4', replyToHandle: '@chosen.boy', likes: 394 },
-  { id: 'gaz-c-6', authorId: 'hp-draco', text: 'maybe if Gryffindors followed basic hallway rules there wouldn\'t be twelve new decrees on the wall.', timestamp: '54m ago', likes: 173 },
-  { id: 'gaz-c-7', authorId: 'hp-ginny', text: 'Draco pretending he enjoys Umbridge\'s pink cardigans is hilarious', timestamp: '53m ago', replyToCommentId: 'gaz-c-6', replyToHandle: '@draco.malfoy', likes: 441 },
-  { id: 'gaz-c-8', authorId: 'hp-marietta', text: 'honestly I\'m not risking my O.W.L. eligibility over banned clubs, sorry not sorry', timestamp: '51m ago', likes: 62 },
-  { id: 'gaz-c-9', authorId: 'hp-cho', text: 'Marietta please don\'t argue in the Gazette comments right now...', timestamp: '50m ago', replyToCommentId: 'gaz-c-8', replyToHandle: '@marietta.notes', likes: 138 },
-  { id: 'gaz-c-10', authorId: 'hp-cedric', text: 'students deserve actual practical Defense lessons, not memorizing chapter summaries.', timestamp: '49m ago', likes: 504 },
-  { id: 'gaz-c-11', authorId: 'hp-ernie', text: 'I concur with Diggory. Studying theory alone will sink half the fifth year in June.', timestamp: '47m ago', likes: 185 },
-  { id: 'gaz-c-12', authorId: 'hp-susan', text: 'my aunt says the Ministry has never interfered with Hogwarts Quidditch permissions like this before', timestamp: '46m ago', likes: 229 },
-  { id: 'gaz-c-13', authorId: 'hp-angelina', text: 'she STILL hasn\'t signed Gryffindor\'s pitch permit for Friday drills. ridiculous.', timestamp: '44m ago', replyToCommentId: 'gaz-c-12', replyToHandle: '@susan.justice', likes: 312 },
-  { id: 'gaz-c-14', authorId: 'hp-montague', text: 'Slytherin got our permit signed Tuesday morning, maybe try asking nicely Johnson', timestamp: '43m ago', replyToCommentId: 'gaz-c-13', replyToHandle: '@angelina.captain', likes: 94 },
-  { id: 'gaz-c-15', authorId: 'hp-katie', text: 'we literally handed the parchment in three days before you did', timestamp: '42m ago', replyToCommentId: 'gaz-c-14', replyToHandle: '@montague.captain', likes: 215 },
-  { id: 'gaz-c-16', authorId: 'hp-terry', text: 'at least Professor Flitwick let us practice Shield Charms during extra study hour', timestamp: '40m ago', likes: 247 },
-  { id: 'gaz-c-17', authorId: 'hp-anthony', text: 'Flitwick is carrying our entire fifth-year practical prep on his back right now', timestamp: '39m ago', likes: 281 },
-  { id: 'gaz-c-18', authorId: 'hp-lisa', text: 'McGonagall\'s face every time Umbridge interrupts her corridor inspection deserves its own Gazette column', timestamp: '38m ago', likes: 366 },
-  { id: 'gaz-c-19', authorId: 'hp-padma', text: 'someone counted 29 coughs from Umbridge during Monday\'s staff breakfast alone', timestamp: '36m ago', likes: 254 },
-  { id: 'gaz-c-20', authorId: 'hp-parvati', text: '29?! Trelawney looked ready to throw a crystal ball across the table', timestamp: '35m ago', replyToCommentId: 'gaz-c-19', replyToHandle: '@padma.raven', likes: 192 },
-  { id: 'gaz-c-21', authorId: 'hp-lavender', text: 'speaking of Trelawney, Umbridge sat in the corner taking notes on our tea leaves all period!! so awkward', timestamp: '34m ago', likes: 178 },
-  { id: 'gaz-c-22', authorId: 'hp-pansy', text: 'maybe if Trelawney predicted something accurate for once she wouldn\'t get audited', timestamp: '32m ago', replyToCommentId: 'gaz-c-21', replyToHandle: '@lav.astrology', likes: 114 },
-  { id: 'gaz-c-23', authorId: 'hp-neville', text: 'leave Trelawney alone, she\'s stressed enough without clipboards in the North Tower', timestamp: '31m ago', likes: 203 },
-  { id: 'gaz-c-24', authorId: 'hp-seamus', text: 'Gazette really never misses, best read in the Great Hall every morning', timestamp: '29m ago', likes: 141 },
-  { id: 'gaz-c-25', authorId: 'hp-dean', text: 'every table has the Gazette open over toast right now', timestamp: '28m ago', likes: 168 },
-  { id: 'gaz-c-26', authorId: 'hp-hannah', text: 'they just added another decree banning music players in the courtyard too...', timestamp: '26m ago', likes: 159 },
-  { id: 'gaz-c-27', authorId: 'hp-lee', text: 'good thing our dorm radio frequency doesn\'t need Ministry permission', timestamp: '25m ago', replyToCommentId: 'gaz-c-26', replyToHandle: '@hannah.kitchens', likes: 274 },
-  { id: 'gaz-c-28', authorId: 'hp-blaise', text: 'the wall outside the Great Hall is running out of stone space for plaques', timestamp: '23m ago', likes: 218 },
-  { id: 'gaz-c-29', authorId: 'hp-daphne', text: 'aesthetic disaster honestly. crooked frames everywhere.', timestamp: '22m ago', replyToCommentId: 'gaz-c-28', replyToHandle: '@blaise.silk', likes: 193 },
-  { id: 'gaz-c-30', authorId: 'hp-astoria', text: 'even first-years are terrified to form a gobstones club now', timestamp: '20m ago', likes: 144 },
-  { id: 'gaz-c-31', authorId: 'hp-owen', text: 'can confirm!! we had to hide the gobstones under our cloaks at lunch', timestamp: '19m ago', replyToCommentId: 'gaz-c-30', replyToHandle: '@astoria.silk', likes: 121 },
-  { id: 'gaz-c-32', authorId: 'hp-tamsin', text: 'hang in there fifth-years, focus on Charms & Transfiguration and let the Gazette keep pressure on', timestamp: '17m ago', likes: 176 },
-  { id: 'gaz-c-33', authorId: 'hp-mandy', text: 'literally studying by wandlight tonight because the library closes early under the new curfew', timestamp: '15m ago', likes: 132 },
-  { id: 'gaz-c-34', authorId: 'hp-michael', text: 'and somehow Snape still expects twenty inches on strengthening solutions by Thursday', timestamp: '13m ago', likes: 199 },
-  { id: 'gaz-c-35', authorId: 'hp-tracey', text: 'Snape doesn\'t care if there\'s a hurricane or fifty decrees, that parchment better be on his desk', timestamp: '11m ago', replyToCommentId: 'gaz-c-34', replyToHandle: '@mike.corner', likes: 164 },
-  { id: 'gaz-c-36', authorId: 'hp-luna', text: 'I think the gargoyles outside the staffroom are tired of listening to those pink clipboards too.', timestamp: '9m ago', likes: 263 },
+  { id: 'gaz-c-1', authorId: 'hp-hermione', text: 'banning student study groups right before O.W.L.s is genuinely unhinged behavior, like read the exam rubric pls', timestamp: '1h ago', likes: 482 },
+  { id: 'gaz-c-2', authorId: 'hp-fred', text: 'she banned exploding snap in the courtyard too?? lock her up immediately', timestamp: '59m ago', likes: 345 },
+  { id: 'gaz-c-3', authorId: 'hp-george', text: 'funny how every new pink decree makes our dorm candy preorders triple tho', timestamp: '58m ago', replyToCommentId: 'gaz-c-2', replyToHandle: '@fred.ww', likes: 289 },
+  { id: 'gaz-c-4', authorId: 'hp-harry', text: 'reading Slinkhard out loud for 50 minutes is actual psychological warfare', timestamp: '56m ago', likes: 612 },
+  { id: 'gaz-c-5', authorId: 'hp-ron', text: 'we literally haven’t cast one defensive spell since September, we are so cooked for June', timestamp: '55m ago', replyToCommentId: 'gaz-c-4', replyToHandle: '@chosen.boy', likes: 394 },
+  { id: 'gaz-c-6', authorId: 'hp-draco', text: 'maybe if Gryffindors stopped treating corridors like a zoo there wouldn’t be twelve decrees on the wall', timestamp: '54m ago', likes: 173 },
+  { id: 'gaz-c-7', authorId: 'hp-ginny', text: 'malfoy defending the pink cardigan regime on main is so embarrassing for you', timestamp: '53m ago', replyToCommentId: 'gaz-c-6', replyToHandle: '@draco.malfoy', likes: 441 },
+  { id: 'gaz-c-8', authorId: 'hp-marietta', text: 'sorry not sorry I’m not risking my O.W.L. record over some secret club', timestamp: '51m ago', likes: 62 },
+  { id: 'gaz-c-9', authorId: 'hp-cho', text: 'marietta pls not in the Gazette comments rn…', timestamp: '50m ago', replyToCommentId: 'gaz-c-8', replyToHandle: '@marietta.notes', likes: 138 },
+  { id: 'gaz-c-10', authorId: 'hp-cedric', text: 'memorizing textbook chapters isn’t gonna help anyone in practicals, this decree makes zero sense', timestamp: '49m ago', likes: 504 },
+  { id: 'gaz-c-11', authorId: 'hp-susan', text: 'my aunt at the Ministry said they’ve never micromanaged Hogwarts permits like this before, super weird', timestamp: '46m ago', likes: 229 },
+  { id: 'gaz-c-12', authorId: 'hp-angelina', text: 'she STILL hasn’t signed our Friday pitch permit. actually losing my mind.', timestamp: '44m ago', replyToCommentId: 'gaz-c-11', replyToHandle: '@susan.justice', likes: 312 },
+  { id: 'gaz-c-13', authorId: 'hp-montague', text: 'ours got approved Tuesday morning, skill issue tbh', timestamp: '43m ago', replyToCommentId: 'gaz-c-12', replyToHandle: '@angelina.captain', likes: 94 },
+  { id: 'gaz-c-14', authorId: 'hp-katie', text: 'we literally turned our form in three days before you did be serious', timestamp: '42m ago', replyToCommentId: 'gaz-c-13', replyToHandle: '@montague.captain', likes: 215 },
+  { id: 'gaz-c-15', authorId: 'hp-terry', text: 'shoutout Flitwick for sneaking Shield Charms into extra study hour, actual GOAT', timestamp: '40m ago', likes: 247 },
+  { id: 'gaz-c-16', authorId: 'hp-lisa', text: 'McGonagall’s side-eye every time Umbridge coughs deserves its own fancam', timestamp: '38m ago', likes: 366 },
+  { id: 'gaz-c-17', authorId: 'hp-padma', text: 'someone counted 29 fake coughs during Monday breakfast alone 💀', timestamp: '36m ago', likes: 254 },
+  { id: 'gaz-c-18', authorId: 'hp-parvati', text: '29?! Trelawney looked two seconds away from throwing a teacup', timestamp: '35m ago', replyToCommentId: 'gaz-c-17', replyToHandle: '@padma.raven', likes: 192 },
+  { id: 'gaz-c-19', authorId: 'hp-lavender', text: 'her sitting in the corner with a clipboard during Divination was peak secondhand embarrassment', timestamp: '34m ago', likes: 178 },
+  { id: 'gaz-c-20', authorId: 'hp-pansy', text: 'maybe if Trelawney got one prediction right she wouldn’t be getting audited idk', timestamp: '32m ago', replyToCommentId: 'gaz-c-19', replyToHandle: '@lav.astrology', likes: 114 },
+  { id: 'gaz-c-21', authorId: 'hp-neville', text: 'bro leave Trelawney alone she’s stressed enough already', timestamp: '31m ago', likes: 203 },
+  { id: 'gaz-c-22', authorId: 'hp-hannah', text: 'wait they banned music players in the courtyard too?? what’s next, breathing?', timestamp: '26m ago', likes: 159 },
+  { id: 'gaz-c-23', authorId: 'hp-lee', text: 'good thing our dorm radio doesn’t ask the Ministry for permission 😌', timestamp: '25m ago', replyToCommentId: 'gaz-c-22', replyToHandle: '@hannah.kitchens', likes: 274 },
+  { id: 'gaz-c-24', authorId: 'hp-blaise', text: 'the wall outside the Great Hall is literally out of stone space for plaques', timestamp: '23m ago', likes: 218 },
+  { id: 'gaz-c-25', authorId: 'hp-daphne', text: 'crooked frames everywhere, genuine aesthetic crime', timestamp: '22m ago', replyToCommentId: 'gaz-c-24', replyToHandle: '@blaise.silk', likes: 193 },
+  { id: 'gaz-c-26', authorId: 'hp-luna', text: 'even the gargoyles look over it tbh', timestamp: '9m ago', likes: 263 },
 ]);
 
 export const HP_INITIAL_POSTS: FeedPost[] = [
@@ -1409,12 +1388,12 @@ export const HP_INITIAL_POSTS: FeedPost[] = [
     likes: 842,
     isLikedByPlayer: false,
     comments: buildComments([
-      { id: 'qd-c-1', authorId: 'hp-katie', text: 'still thawing out next to the common room fire rn', timestamp: '1h ago', likes: 94 },
+      { id: 'qd-c-1', authorId: 'hp-katie', text: 'still thawing out by the fire rn my fingers don’t work', timestamp: '1h ago', likes: 94 },
       { id: 'qd-c-2', authorId: 'hp-ron', text: 'finally somebody noticed the four saves!!', timestamp: '1h ago', likes: 162 },
-      { id: 'qd-c-3', authorId: 'hp-ginny', text: 'best practice we\'ve had all month ngl', timestamp: '52m ago', likes: 128 },
-      { id: 'qd-c-4', authorId: 'hp-montague', text: 'enjoy the mud, our team practiced indoors with actual dry robes', timestamp: '44m ago', likes: 56 },
-      { id: 'qd-c-5', authorId: 'hp-lee', text: 'Slytherin calling "looking at brooms in the dungeon" indoor practice 💀', timestamp: '38m ago', replyToCommentId: 'qd-c-4', replyToHandle: '@montague.captain', likes: 211 },
-      { id: 'qd-c-6', authorId: 'hp-cedric', text: 'respect the 6am grind, see you both on the pitch next month', timestamp: '30m ago', likes: 179 },
+      { id: 'qd-c-3', authorId: 'hp-ginny', text: 'best practice we’ve had all month ngl', timestamp: '52m ago', likes: 128 },
+      { id: 'qd-c-4', authorId: 'hp-montague', text: 'enjoy the mud, we practiced indoors with dry robes lol', timestamp: '44m ago', likes: 56 },
+      { id: 'qd-c-5', authorId: 'hp-lee', text: 'Slytherin calling "staring at brooms in the dungeon" indoor practice 💀', timestamp: '38m ago', replyToCommentId: 'qd-c-4', replyToHandle: '@montague.captain', likes: 211 },
+      { id: 'qd-c-6', authorId: 'hp-cedric', text: 'respect the 6am grind tbh, see you on the pitch', timestamp: '30m ago', likes: 179 },
     ]),
   },
   {
@@ -1427,12 +1406,12 @@ export const HP_INITIAL_POSTS: FeedPost[] = [
     likes: 1120,
     isLikedByPlayer: false,
     comments: buildComments([
-      { id: 'pot-c-1', authorId: 'hp-seamus', text: 'it wasn\'t my fault the salamander blood boiled at room temp!!', timestamp: '2h ago', likes: 145 },
-      { id: 'pot-c-2', authorId: 'hp-hermione', text: 'you added powdered root of asphodel BEFORE stirring clockwise, Seamus, it\'s on page 14', timestamp: '2h ago', replyToCommentId: 'pot-c-1', replyToHandle: '@seamus.boom', likes: 242 },
-      { id: 'pot-c-3', authorId: 'hp-harry', text: 'why does Snape grade Slytherin essays in ten seconds and spend three minutes glaring at ours', timestamp: '2h ago', likes: 389 },
-      { id: 'pot-c-4', authorId: 'hp-draco', text: 'maybe try brewing correctly instead of crying on main, Potter', timestamp: '1h ago', replyToCommentId: 'pot-c-3', replyToHandle: '@chosen.boy', likes: 121 },
-      { id: 'pot-c-5', authorId: 'hp-entwhistle', text: 'Snape docked Ravenclaw two points today because my shoelace touched a stool', timestamp: '1h ago', likes: 194 },
-      { id: 'pot-c-6', authorId: 'hp-hannah', text: 'if anyone needs extra moonstone notes we have a copy in Hufflepuff study corner!', timestamp: '48m ago', likes: 168 },
+      { id: 'pot-c-1', authorId: 'hp-seamus', text: 'not my fault the salamander blood boiled at room temp!!', timestamp: '2h ago', likes: 145 },
+      { id: 'pot-c-2', authorId: 'hp-hermione', text: 'you added powdered root of asphodel BEFORE stirring clockwise Seamus, literally page 14', timestamp: '2h ago', replyToCommentId: 'pot-c-1', replyToHandle: '@seamus.boom', likes: 242 },
+      { id: 'pot-c-3', authorId: 'hp-harry', text: 'why does Snape grade Slytherin essays in 10 seconds and stare at ours like we insulted his ancestors', timestamp: '2h ago', likes: 389 },
+      { id: 'pot-c-4', authorId: 'hp-draco', text: 'maybe try brewing properly instead of crying on main Potter', timestamp: '1h ago', replyToCommentId: 'pot-c-3', replyToHandle: '@chosen.boy', likes: 121 },
+      { id: 'pot-c-5', authorId: 'hp-entwhistle', text: 'he docked Ravenclaw two points today bc my shoelace touched a stool 😭', timestamp: '1h ago', likes: 194 },
+      { id: 'pot-c-6', authorId: 'hp-hannah', text: 'we have extra moonstone notes in the Hufflepuff study corner if anyone’s desperate!', timestamp: '48m ago', likes: 168 },
     ]),
   },
   {
@@ -1445,11 +1424,11 @@ export const HP_INITIAL_POSTS: FeedPost[] = [
     likes: 964,
     isLikedByPlayer: false,
     comments: buildComments([
-      { id: 'st-c-1', authorId: 'hp-terry', text: 'already grabbed the window table, Flitwick\'s notes are elite', timestamp: '3h ago', likes: 74 },
-      { id: 'st-c-2', authorId: 'hp-ernie', text: 'saving three seats for Hufflepuff fifth-years—eight hours of revision starts now!', timestamp: '3h ago', likes: 91 },
-      { id: 'st-c-3', authorId: 'hp-lisa', text: 'McGonagall vanishing a whole stack of saucers without blinking is still the coolest flex in the castle', timestamp: '2h ago', likes: 165 },
-      { id: 'st-c-4', authorId: 'hp-neville', text: 'on my way as soon as Sprout lets us finish repotting the venomous tentacula', timestamp: '2h ago', likes: 118 },
-      { id: 'st-c-5', authorId: 'hp-fred', text: 'imagine voluntarily going to Room 2E when treacle tarts just hit the dinner tables', timestamp: '1h ago', likes: 256 },
+      { id: 'st-c-1', authorId: 'hp-terry', text: 'already claimed the window table, Flitwick’s notes don’t miss', timestamp: '3h ago', likes: 74 },
+      { id: 'st-c-2', authorId: 'hp-ernie', text: 'saving three seats for Hufflepuff fifth-years, locking in rn', timestamp: '3h ago', likes: 91 },
+      { id: 'st-c-3', authorId: 'hp-lisa', text: 'McGonagall vanishing a whole stack of saucers without blinking is still peak aura', timestamp: '2h ago', likes: 165 },
+      { id: 'st-c-4', authorId: 'hp-neville', text: 'omw as soon as Sprout lets us finish repotting this venomous tentacula', timestamp: '2h ago', likes: 118 },
+      { id: 'st-c-5', authorId: 'hp-fred', text: 'voluntarily going to Room 2E when treacle tarts just dropped is wild', timestamp: '1h ago', likes: 256 },
     ]),
   },
 ];

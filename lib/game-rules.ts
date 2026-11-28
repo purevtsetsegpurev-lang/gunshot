@@ -8,6 +8,9 @@ import type {
 
 export const MAX_RELATIONSHIP_PERCENT_DELTA = 3;
 export const STANDARD_REPUTATION_TARGET = 100;
+export const MAX_STUDENT_AUTO_COMMENTS = 6;
+export const MAX_NEWS_AUTO_COMMENTS = 26;
+export const MAX_CHARACTER_RECENT_MEMORY = 5;
 
 /**
  * Reputation has a floor of 0 and NO upper cap at 100.
@@ -210,8 +213,9 @@ export function calculateRealisticFollowerGain(params: {
 }
 
 /**
- * Scales comment swarm count by author follower count, scandal level, and school newspaper size.
- * Anonymous School Newspaper posts trigger at least half the active cast (36+ comments when 70+ NPCs exist).
+ * Scales autonomous comment counts with strict caps:
+ * - Regular student/player posts: max 6 comments (can only exceed when player joins the comment section).
+ * - News / school newspaper / Gossip Girl posts: max 26 comments (can only exceed when player joins the comment section).
  */
 export function getTargetCommentCount(
   authorFollowers: number,
@@ -219,17 +223,53 @@ export function getTargetCommentCount(
   isNewsPost = false,
   activeCastCount = 0,
 ): number {
-  if (isNewsPost && activeCastCount > 0) {
-    return Math.max(12, Math.ceil(activeCastCount * 0.52));
+  if (isNewsPost) {
+    if (activeCastCount > 0) {
+      return Math.min(MAX_NEWS_AUTO_COMMENTS, Math.max(4, Math.ceil(activeCastCount * 0.45)));
+    }
+    return isScandal ? MAX_NEWS_AUTO_COMMENTS : 16;
   }
   if (isScandal) {
-    if (activeCastCount >= 40) return Math.max(24, Math.ceil(activeCastCount * 0.4));
-    return authorFollowers >= 50000 ? 12 : 8;
+    return MAX_STUDENT_AUTO_COMMENTS;
   }
-  if (authorFollowers >= 100000) return 10;
-  if (authorFollowers >= 25000) return 8;
-  if (authorFollowers >= 5000) return 6;
-  return 5;
+  if (authorFollowers >= 25000) return MAX_STUDENT_AUTO_COMMENTS;
+  if (authorFollowers >= 5000) return 5;
+  return 4;
+}
+
+/**
+ * Checks whether an autonomous NPC comment can be appended to an existing post without
+ * exceeding the cap (6 for student posts, 26 for news posts).
+ * If the player has already commented on the post, the cap may be exceeded.
+ */
+export function canAddAutonomousComment(
+  post: { comments: Array<{ authorId: string }> },
+  isNewsPost: boolean,
+  playerId: string,
+): boolean {
+  const playerParticipated = post.comments.some(
+    (c) => c.authorId === playerId || c.authorId === 'player',
+  );
+  if (playerParticipated) return true;
+  const maxAllowed = isNewsPost ? MAX_NEWS_AUTO_COMMENTS : MAX_STUDENT_AUTO_COMMENTS;
+  return post.comments.length < maxAllowed;
+}
+
+/**
+ * Appends a concise 1-line memory note to a character's rolling recentMemory log (max 5 items).
+ */
+export function appendRecentMemory(
+  existing: string[] | undefined,
+  rawNote: string,
+  maxItems = MAX_CHARACTER_RECENT_MEMORY,
+): string[] {
+  const cleaned = rawNote.replace(/\s+/g, ' ').trim().slice(0, 180);
+  const base = Array.isArray(existing)
+    ? existing.map((item) => String(item).trim()).filter(Boolean)
+    : [];
+  if (!cleaned) return base.slice(-maxItems);
+  const deduped = base.filter((item) => item.toLowerCase() !== cleaned.toLowerCase());
+  return [...deduped, cleaned].slice(-maxItems);
 }
 
 export function advanceQuestProgress(
@@ -446,6 +486,76 @@ export function getCommentThreadSlice<T>(
     remainingCount,
     nextBatchSize: Math.min(batchSize, remainingCount),
   };
+}
+
+export interface ThreadedCommentNode<T> {
+  comment: T;
+  depth: number;
+}
+
+/**
+ * Organizes a flat list of comments into threaded conversation chains so replies
+ * appear directly beneath the comment they replied to, preserving chronological
+ * sibling order and capping visual depth at maxDepth (default 3) for mobile readability.
+ */
+export function buildCommentChainList<
+  T extends { id: string; replyToCommentId?: string; replyToHandle?: string },
+>(comments: T[], maxDepth = 3): ThreadedCommentNode<T>[] {
+  if (comments.length === 0) return [];
+
+  const byId = new Map<string, T>();
+  for (const c of comments) {
+    byId.set(c.id, c);
+  }
+
+  const childrenByParent = new Map<string, T[]>();
+  const roots: T[] = [];
+
+  for (const c of comments) {
+    const parentId = c.replyToCommentId;
+    if (parentId && parentId !== c.id && byId.has(parentId)) {
+      const list = childrenByParent.get(parentId);
+      if (list) {
+        list.push(c);
+      } else {
+        childrenByParent.set(parentId, [c]);
+      }
+    } else {
+      roots.push(c);
+    }
+  }
+
+  const ordered: ThreadedCommentNode<T>[] = [];
+  const visited = new Set<string>();
+
+  const visit = (comment: T, depth: number) => {
+    if (visited.has(comment.id)) return;
+    visited.add(comment.id);
+    const visualDepth =
+      depth === 0 && comment.replyToHandle && !comment.replyToCommentId
+        ? 1
+        : Math.min(maxDepth, depth);
+    ordered.push({ comment, depth: visualDepth });
+    const children = childrenByParent.get(comment.id);
+    if (children) {
+      for (const child of children) {
+        visit(child, depth + 1);
+      }
+    }
+  };
+
+  for (const root of roots) {
+    visit(root, 0);
+  }
+
+  // Fallback for any unexpected cycle so no comment is ever dropped
+  for (const c of comments) {
+    if (!visited.has(c.id)) {
+      visit(c, 0);
+    }
+  }
+
+  return ordered;
 }
 
 /**

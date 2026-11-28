@@ -16,6 +16,7 @@ import {
 import type { Character, FeedPost } from '@/lib/types';
 import {
   DEFAULT_COMMENT_BATCH_SIZE,
+  buildCommentChainList,
   formatCompactNumber,
   getCommentThreadSlice,
   isSafeImageUrl,
@@ -30,7 +31,13 @@ interface FeedPostCardProps {
   characters: Character[];
   isReplying?: boolean;
   onToggleLike: (postId: string) => void;
-  onReplyToPost: (postId: string, text: string, replyToHandle?: string, image?: string) => void;
+  onReplyToPost: (
+    postId: string,
+    text: string,
+    replyToHandle?: string,
+    image?: string,
+    replyToCommentId?: string,
+  ) => void;
   onOpenAccount: (characterId: string) => void;
   onDeletePost?: (postId: string) => void;
 }
@@ -54,6 +61,7 @@ export default function FeedPostCard({
   const [replyImageUrlDraft, setReplyImageUrlDraft] = useState('');
   const [replyImageError, setReplyImageError] = useState('');
   const [replyTargetHandle, setReplyTargetHandle] = useState<string | undefined>(undefined);
+  const [replyTargetCommentId, setReplyTargetCommentId] = useState<string | undefined>(undefined);
 
   const resolveAuthor = (authorId: string): Character | undefined => {
     if (authorId === 'player' || authorId === player.id) return player;
@@ -72,13 +80,15 @@ export default function FeedPostCard({
     return sanitizeAiCommentText(comment.text, comment.replyToHandle) !== null;
   });
 
+  const threadedComments = buildCommentChainList(visibleComments, 3);
   const { displayed: displayedComments, remainingCount, nextBatchSize } =
-    getCommentThreadSlice(visibleComments, commentsOpen, visibleLimit, DEFAULT_COMMENT_BATCH_SIZE);
+    getCommentThreadSlice(threadedComments, commentsOpen, visibleLimit, DEFAULT_COMMENT_BATCH_SIZE);
 
   const handleToggleComments = () => {
     if (visibleComments.length === 0) {
       setReplyOpen((v) => !v);
       setReplyTargetHandle(undefined);
+      setReplyTargetCommentId(undefined);
       return;
     }
     setCommentsOpen((prev) => {
@@ -90,6 +100,7 @@ export default function FeedPostCard({
         setReplyOpen(false);
       }
       setReplyTargetHandle(undefined);
+      setReplyTargetCommentId(undefined);
       return next;
     });
   };
@@ -131,15 +142,22 @@ export default function FeedPostCard({
     e.preventDefault();
     if (!replyText.trim() && !replyImage) return;
     const cleanText = replyText.trim() || 'Shared a photo';
-    onReplyToPost(post.id, cleanText, replyTargetHandle, replyImage || undefined);
+    onReplyToPost(
+      post.id,
+      cleanText,
+      replyTargetHandle,
+      replyImage || undefined,
+      replyTargetCommentId,
+    );
     setReplyText('');
     setReplyImage('');
     setReplyImageUrlDraft('');
     setReplyImageError('');
     setShowUrlInput(false);
     setReplyTargetHandle(undefined);
+    setReplyTargetCommentId(undefined);
     setCommentsOpen(true);
-    setVisibleLimit((prev) => Math.max(prev, visibleComments.length + 10));
+    setVisibleLimit((prev) => Math.max(prev, visibleComments.length + 12));
   };
 
   const hasExpandedThread = (commentsOpen && visibleComments.length > 0) || replyOpen;
@@ -324,17 +342,34 @@ export default function FeedPostCard({
           {/* Collapsed-by-default Paginated Comment Thread */}
           {commentsOpen && visibleComments.length > 0 && (
             <div className="mt-2.5 space-y-2 border-t border-white/[0.08] pt-3">
-              {displayedComments.map((comment) => {
+              {displayedComments.map(({ comment, depth }) => {
                 const cAuthor = resolveAuthor(comment.authorId);
                 if (!cAuthor) return null;
+                const isPlayerComment =
+                  comment.authorId === player.id || comment.authorId === 'player';
+                const isReplyingToPlayer =
+                  Boolean(comment.replyToHandle) &&
+                  comment.replyToHandle!.toLowerCase() === player.handle.toLowerCase();
+                const indentClass =
+                  depth === 0
+                    ? ''
+                    : depth === 1
+                      ? 'ml-3 sm:ml-6'
+                      : depth === 2
+                        ? 'ml-6 sm:ml-10'
+                        : 'ml-8 sm:ml-12';
+                const chainBorderClass =
+                  depth > 0
+                    ? isPlayerComment || isReplyingToPlayer
+                      ? 'border-l-2 border-l-sky-400/60 bg-zinc-900/80'
+                      : 'border-l-2 border-l-white/[0.2] bg-zinc-900/75'
+                    : isPlayerComment
+                      ? 'border-sky-400/35 bg-sky-500/[0.06]'
+                      : 'bg-[#09090B]';
                 return (
                   <div
                     key={comment.id}
-                    className={`rounded-2xl border border-white/[0.08] px-3.5 py-2.5 transition-colors ${
-                      comment.replyToHandle
-                        ? 'ml-3 sm:ml-6 bg-zinc-900/75'
-                        : 'bg-[#09090B]'
-                    }`}
+                    className={`rounded-2xl border border-white/[0.08] px-3 sm:px-3.5 py-2.5 transition-colors ${indentClass} ${chainBorderClass}`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <button
@@ -361,6 +396,7 @@ export default function FeedPostCard({
                           setCommentsOpen(true);
                           setReplyOpen(true);
                           setReplyTargetHandle(cAuthor.handle);
+                          setReplyTargetCommentId(comment.id);
                         }}
                         className="min-h-[28px] rounded-full px-2 text-[11px] font-semibold text-zinc-400 hover:bg-white/[0.08] hover:text-white shrink-0"
                       >
@@ -443,7 +479,10 @@ export default function FeedPostCard({
                   </span>
                   <button
                     type="button"
-                    onClick={() => setReplyTargetHandle(undefined)}
+                    onClick={() => {
+                      setReplyTargetHandle(undefined);
+                      setReplyTargetCommentId(undefined);
+                    }}
                     className="text-zinc-400 hover:text-white"
                   >
                     Cancel

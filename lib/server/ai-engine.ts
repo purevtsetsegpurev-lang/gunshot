@@ -1,5 +1,8 @@
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { hydrateCharacterPsychology } from '../data/character-psychology';
 import {
+  MAX_NEWS_AUTO_COMMENTS,
+  MAX_STUDENT_AUTO_COMMENTS,
   calculateRealisticFollowerGain,
   clampRelationshipPercentDelta,
   getTargetCommentCount,
@@ -95,37 +98,81 @@ async function generateJsonWithFallback<T>(params: {
 }
 
 const INTERNET_VOICE_RULE =
-  'Write in 100% natural English like real people on the real internet (Twitter/X, TikTok, Instagram): authentic slang, quick ratio replies, sarcasm, inside jokes, stan energy, callouts, and organic back-and-forth debates—never stiff robotic paragraphs. Every comment "text" MUST be a real natural-language comment (never a bare number, index, or placeholder like "0" or "3").';
+  'Write in 100% authentic Gen-Z TikTok / Instagram / X internet voice in English: natural casual phrasing ("no bc", "lowkey", "ngl", "tbh", "rn", "be so serious", "deadass", "sending me", "not you...", "peak", "ate", dry lowercase cadence, playful roasts, quick ratio replies, subtle shade, inside jokes), naturally adapted to each character’s specific vibe (posh/dry Gen-Z for Slytherins or elites, chaotic Gen-Z for Gryffindors/besties, sharp/deadpan Gen-Z for intellectuals/rivals). Never write stiff, formal, robotic paragraphs. Every comment "text" MUST be a real natural-language comment (never a bare number, index, or placeholder like "0" or "3").';
+
+const GROUNDED_CHEMISTRY_RULES = `GROUNDED INTEREST & HUMAN CHEMISTRY RULES:
+- GENUINE GRAVITY WITHOUT HOLLOW CHEERLEADING: Characters naturally notice the protagonist, check her posts, slide into DMs, and want to be in her orbit—but NEVER use generic hollow flattery ("You're so amazing!", "I support everything you do!", "You're perfection!"). Express interest through realistic human behavior: curiosity, playful banter, dry teasing, genuine concern after drama, subtle jealousy, or pointed questions.
+- CARE SHOWN THROUGH CHARACTER: Friends, mentors, and love interests show care in-character—calling out a reckless move because they're worried, checking in privately after public chaos, or bringing up specific details from their Recent Memory.
+- MAGNETIC TENSION WITH RIVALS & GUARDED CHARACTERS: Skeptical characters, rivals, or enemies do NOT ignore the player—they keep tabs on her, test her boundaries, drop sharp backhanded compliments, or show grudging intrigue when she surprises them.
+- PUBLIC MASK VS. PRIVATE VULNERABILITY: On the public feed and comments, characters stay image-conscious (witty, guarded, sarcastic, or subtle—following their Public Mask). In private DMs and 1-on-1 Activities, they drop the act and show their Private Self (real thoughts, mixed feelings, vulnerabilities, or personal stakes).
+- NATURAL EMOTIONAL PACING & FLEXIBILITY: Characters can soften, catch feelings, forgive, or grow closer over time, and can push back when the player clashes with their Core Values or hits their Flaws/Triggers—always staying consistent with who they are at their core.`;
+
+const ANONYMOUS_NEWS_TRUTH_RULE = `ANONYMOUS NEWS & SCHOOL NEWSPAPER TRUTH RULE (CRITICAL):
+- ZERO FABRICATION ABOUT THE PLAYER: Anonymous news, gossip wire, and school newspaper accounts (e.g. Hogwarts Tea, Hogwarts Gazette, Gossip Girl, Expres Pulse, Forks Whisper, etc.) MUST NEVER invent, fabricate, or hallucinate fake sightings, midnight walks, secret meetings, quotes, or off-screen actions about the player that did NOT actually happen!
+- COVER REAL GENERAL SCHOOL / CAMPUS LIFE: Anonymous news and campus paper posts MUST focus on general school/campus life:
+  * Sports & Competitions (Quidditch drills, match upsets, tryouts, House Cup standings, team rivalries — or universe-equivalent competitions)
+  * Professors, Classes & Rules (brutal Potions essays, strict grading, detention spikes, O.W.L./exam panic, Educational Decrees, weird lectures)
+  * Everyday Campus Life & Other Students (Great Hall food, curfews, Hogsmeade/weekend plans, weather, dorm chaos, pranks, crushes or rivalries between OTHER students)
+- STRICT FACTUALITY IF MENTIONING THE PLAYER: Only mention the player in a news post if the player explicitly published a dramatic public post/comment or finalized an Activity listed in the prompt — and stick 100% to the actual facts of what happened, NEVER inventing extra sightings or rumors.`;
+
+const NPC_COMMENT_INTERACTION_RULE = `NPC-TO-NPC COMMENT INTERACTION RULE:
+- Characters MUST actively react to EACH OTHER'S comments using replyToIndex (aim for ~40-50% of comments in a thread to be direct replies to earlier comments).
+- Mix all three authentic social reactions between characters:
+  1. SUPPORTING / BACKING UP (agreeing, hyping up a friend, defending someone who got roasted),
+  2. MOCKING / ROASTING / TEASING (sarcastic ratio replies, playful jabs, calling out cap/delusion),
+  3. ARGUING / DEBATING (house/faction clashes, disagreeing over sports, professors, or drama, clashing Core Values).`;
 
 function buildUniverseLoreRules(universeName: string, currentActTitle?: string): string {
-  const universalRapportRule = `NATURAL CHARACTER BEHAVIOR & INTEREST RULE:
-- Characters MUST behave naturally and stay true to their own distinct personalities, pride, moods, humor, and boundaries—NEVER make characters fawn, grovel, worship, or completely fold to the player.
-- Instead, keep them authentic, sharp, and grounded while showing natural curiosity and genuine interest in the player (bantering, asking questions, noticing what she does, teasing or warming up organically over time).`;
-
   if (!/harry potter/i.test(universeName)) {
-    return universalRapportRule;
+    return GROUNDED_CHEMISTRY_RULES;
   }
   const lateReveal =
     currentActTitle && /Act (2[2-9]|30)\b/i.test(currentActTitle)
       ? 'Late-story awakening has begun: rumors of her ancient wandless Boiohaemum power are circulating alongside her pure-blood heritage.'
       : 'To every classmate at Hogwarts, Blair Waldorf wields her wand naturally while quietly investigating her mother\'s disappearance.';
 
-  return `${universalRapportRule}
+  return `${GROUNDED_CHEMISTRY_RULES}
 HOGWARTS PLATFORM & HOUSE OF WALDORF LORE RULES:
 - PROTAGONIST BACKGROUND (PURE-BLOOD HEIRESS BLAIR WALDORF): The protagonist is Blair Waldorf (@blairwaldorf), a Pure-Blood Heiress whose surname "Waldorf" goes deep into ancient wizarding history.
-- NATURAL SLYTHERIN RECOGNITION (NOT SUBSERVIENCE): Draco Malfoy, Pansy Parkinson, Blaise Zabini, Theodore Nott, Daphne & Astoria Greengrass, Crabbe, Goyle, and other Slytherins are aware of Blair Waldorf's pure-blood heritage and deep Waldorf family history, so they take her seriously as a peer of real standing and show genuine interest in her—while remaining completely natural and in-character (Draco keeps his dry wit, pride, and composure; Pansy keeps her sharp social edge; Blaise stays cool and observant; nobody grovels or bows).
+- NATURAL SLYTHERIN RECOGNITION (NOT SUBSERVIENCE): Draco Malfoy, Pansy Parkinson, Blaise Zabini, Theodore Nott, Daphne & Astoria Greengrass, Crabbe, Goyle, and other Slytherins know the House of Waldorf's pure-blood prestige and treat her as a peer of real standing they can't ignore—while keeping their own pride, dry wit, edge, and boundaries (nobody grovels or bows).
 - STUDENTS-ONLY PLATFORM: This platform is strictly for Hogwarts students and student-run school newspapers. Non-students (professors like Snape, Umbridge, McGonagall, Dumbledore, Lupin, Voldemort) NEVER have accounts, never post, and never DM—students may talk ABOUT professors, classes, homework, and campus life!
 - ${lateReveal}`;
 }
 
+function formatCharacterPsychologyBlock(raw: Character, includePrivate: boolean): string {
+  const c = hydrateCharacterPsychology(raw);
+  const values = (c.coreValues ?? []).slice(0, 3).join('; ');
+  const flaws = (c.flawsAndTriggers ?? []).slice(0, 3).join('; ');
+  const memory = (c.recentMemory ?? []).slice(-5);
+  const lines = [
+    `Core Values: ${values || 'Loyalty and self-respect'}`,
+    `Flaws & Triggers: ${flaws || 'Pride and reading too much into silence'}`,
+    `What Draws Them To Player: ${c.whatDrawsThemToPlayer || 'Genuine curiosity about the protagonist'}`,
+  ];
+  if (includePrivate && c.publicMaskVsPrivateSelf) {
+    lines.push(`Public Mask vs. Private Self: ${c.publicMaskVsPrivateSelf}`);
+  }
+  if (memory.length > 0) {
+    lines.push(`Recent Memory With Player:\n${memory.map((m) => `  - ${m}`).join('\n')}`);
+  }
+  return lines.join('\n');
+}
+
 function formatCompactCastList(chars: Character[], richBioIds?: Set<string>): string {
   return chars
-    .map((c) => {
+    .map((raw) => {
+      const c = hydrateCharacterPsychology(raw);
       const tag = c.isNewsAccount ? 'NEWS' : `DM:${c.dmFrequency}`;
       const friendshipPct = relationshipScoreToPercent(c.relationshipScore);
       const base = `${c.id} | ${c.name} (${c.handle}) | ${c.role} | ${tag} | Bond:${c.specialDynamic} (Friendship:${friendshipPct}%) | Personality: ${c.personality}`;
       if (richBioIds?.has(c.id) || chars.length <= 20) {
-        return `${base} | Bio: ${c.bio}`;
+        const values = (c.coreValues ?? []).slice(0, 3).join('; ');
+        const flaws = (c.flawsAndTriggers ?? []).slice(0, 2).join('; ');
+        const mem = (c.recentMemory ?? []).slice(-3).join(' | ');
+        return `${base} | Bio: ${c.bio} | Values: ${values} | Triggers: ${flaws} | Mask/Private: ${c.publicMaskVsPrivateSelf ?? ''} | DrawnToPlayer: ${c.whatDrawsThemToPlayer ?? ''}${mem ? ` | Memory: ${mem}` : ''}`;
+      }
+      if (!c.isNewsAccount && c.whatDrawsThemToPlayer) {
+        return `${base} | DrawnToPlayer: ${c.whatDrawsThemToPlayer}`;
       }
       return base;
     })
@@ -171,13 +218,15 @@ export async function generatePostReactions(input: {
     /leak|secret|exposed|scandal|fight|blade|council|voldemort|boiohaemum|silvertongue|betray|kiss|arrest|new york|mother|snape|umbridge|spotted|xoxo|gossip/i.test(
       input.postContent,
     );
-  const newsTargetComments =
+  const newsTargetComments = Math.min(
+    MAX_NEWS_AUTO_COMMENTS,
     nonNews.length >= 20
-      ? Math.min(40, getTargetCommentCount(newsAccounts[0]?.followers ?? 130000, true, true, nonNews.length))
-      : Math.max(4, nonNews.length);
+      ? getTargetCommentCount(newsAccounts[0]?.followers ?? 130000, true, true, nonNews.length)
+      : Math.max(4, nonNews.length),
+  );
   const targetComments = isGossipGirlPost
     ? newsTargetComments
-    : getTargetCommentCount(input.player.followers, isScandal);
+    : Math.min(MAX_STUDENT_AUTO_COMMENTS, getTargetCommentCount(input.player.followers, isScandal));
 
   // Pick a weighted NPC who might slide into DMs reacting to this post
   const dmCandidate = Math.random() < 0.55 ? pickNpcForAutonomousDm(nonNews, Math.random()) : null;
@@ -283,14 +332,16 @@ export async function generatePostReactions(input: {
   }>({
     systemInstruction: `You are the fast social simulation engine for STATUS: PULSE. ${INTERNET_VOICE_RULE}
 ${loreRules}
-Generate realistic comment threads where cast members react authentically based on their Character Personality, Bio, and Bond Tag, AND actively reply to each other (set replyToIndex to a 0-based earlier comment index). Do not include @handle inside text when replyToIndex is set.
+${ANONYMOUS_NEWS_TRUTH_RULE}
+${NPC_COMMENT_INTERACTION_RULE}
+Generate realistic comment threads where cast members react authentically based on their Character Personality, Bio, and Bond Tag, AND actively reply to each other (supporting, mocking, or arguing via replyToIndex). Do not include @handle inside text when replyToIndex is set.
 ${
   isGossipGirlPost
     ? `CRITICAL GOSSIP GIRL SECRET IDENTITY RULE:
 - This post was published on the open anonymous "Gossip Girl" (@gossipgirl) account!
 - The player (${input.player.name}) secretly posted this blast using the open Gossip Girl account, BUT NONE OF THE NPCs KNOW OR SUSPECT THAT ${input.player.name} POSTED IT!
-- NPCs treat this as an official, shocking anonymous Gossip Girl blast (@gossipgirl). They react to the rumor/people mentioned in the blast, speculate who sent the tip to Gossip Girl, defend or roast the targets of the blast, and debate each other across ${targetComments} comments! Never say or imply that ${input.player.name} is Gossip Girl.`
-    : `School newspapers are a massive campus event: whenever shouldTriggerNewsLeak is true, generate ${newsTargetComments} distinct non-news cast replies under newsLeakReactions reacting to the newspaper and debating each other!`
+- NPCs treat this as an official, shocking anonymous Gossip Girl blast (@gossipgirl). They react to the rumor/people mentioned in the blast, speculate who sent the tip to Gossip Girl, defend, mock, or argue with each other across ${targetComments} comments! Never say or imply that ${input.player.name} is Gossip Girl.`
+    : `School newspapers only break a newsLeak if the player's public post itself is genuinely huge/scandalous, and MUST stick strictly to what the player actually posted (NEVER fabricate sightings!). When shouldTriggerNewsLeak is true, generate up to ${newsTargetComments} distinct non-news cast replies under newsLeakReactions debating, supporting, and mocking each other!`
 }
 RELATIONSHIP RULE: For relationshipChanges, evaluate whether the post significantly touches specific characters. Shift delta strictly in [-3, +3] (% on Friendship bar): 0 = minor/unrelated, +/-1 = light shoutout or shade, +/-2 = heartfelt defense/call-out, +/-3 = ONLY major public revelations, betrayals, or dramatic confessions.`,
     prompt: `Universe: ${input.universeName} (${input.universeSetting})
@@ -308,12 +359,12 @@ Active Unblocked Cast (${activeChars.length} accounts — vary across the whole 
 ${castSummary}
 
 Instructions:
-1. Generate ${targetComments} lively comments from distinct cast members aligned with each speaker's Personality and Bio, with at least 4 direct replies between NPCs (replyToIndex >= 0).${isGossipGirlPost ? ' Remember: NPCs think the anonymous Gossip Girl (@gossipgirl) posted this and have zero idea the player wrote it!' : ''}
+1. Generate EXACTLY ${targetComments} (and NEVER more than ${isGossipGirlPost ? MAX_NEWS_AUTO_COMMENTS : MAX_STUDENT_AUTO_COMMENTS}) lively TikTok/Gen-Z comments from distinct cast members reflecting each speaker's Personality, Public Mask, Core Values, and What Draws Them To Player, with at least ${isGossipGirlPost ? 8 : 2} direct replies between NPCs (replyToIndex >= 0) where they support, mock, or argue with each other.${isGossipGirlPost ? ' Remember: NPCs think the anonymous Gossip Girl (@gossipgirl) posted this and have zero idea the player wrote it!' : ''}
 2. Compute repDelta (-6 to +8) and engagementQuality (0.2 to 1.0).
-3. Include relationshipChanges ONLY for characters meaningfully affected by this post, with delta strictly between -3 and +3 depending on situation gravity.
-4. Include thoughtUpdates for 2-4 reacting non-news characters giving their short private inner thought (1-2 sentences) about ${isGossipGirlPost ? 'this Gossip Girl blast and how it affects campus drama' : `what ${input.player.name} just posted`}.
-5. ${isGossipGirlPost ? 'Because this post is ALREADY an anonymous Gossip Girl blast, set shouldTriggerNewsLeak=false.' : `If dramatic, scandalous, or newsworthy, set shouldTriggerNewsLeak=true using a News account (${newsAccounts.map((n) => n.id).join(', ') || 'none'}) AND generate ${newsTargetComments} distinct cast comments in newsLeakReactions (keep each comment punchy, 1 sentence, natural internet banter, replying to each other with replyToIndex).`}
-${dmCandidate ? `6. Also write proactiveDmText: a quick 1-2 sentence DM from ${dmCandidate.name} (${dmCandidate.id}, Bond: ${dmCandidate.specialDynamic}, DM intensity: ${dmCandidate.dmFrequency}) ${isGossipGirlPost ? `messaging ${input.player.name} privately to gossip about the new Gossip Girl blast ("Did you see what Gossip Girl just posted?!") without knowing ${input.player.name} wrote it.` : "reacting privately to the player's post."}` : ''}`,
+3. Include relationshipChanges ONLY for characters meaningfully affected by this post, with delta strictly between -3 and +3 depending on situation gravity (e.g. aligning with or clashing with their Core Values/Triggers).
+4. Include thoughtUpdates for 2-4 reacting non-news characters giving their short private inner thought (1-2 sentences) strictly reacting to ${isGossipGirlPost ? 'this public Gossip Girl blast' : `what ${input.player.name} just publicly posted`}.
+5. ${isGossipGirlPost ? 'Because this post is ALREADY an anonymous Gossip Girl blast, set shouldTriggerNewsLeak=false.' : `ONLY if the player's actual public post is truly scandalous or campus-shaking (set shouldTriggerNewsLeak=false for ordinary everyday posts), set shouldTriggerNewsLeak=true using a News account (${newsAccounts.map((n) => n.id).join(', ') || 'none'}) reporting STRICTLY on what the player actually posted (ZERO invented sightings!), AND generate up to ${newsTargetComments} (NEVER more than ${MAX_NEWS_AUTO_COMMENTS}) distinct cast comments in newsLeakReactions debating, supporting, and roasting each other with replyToIndex.`}
+${dmCandidate ? `6. Also write proactiveDmText: a quick 1-2 sentence private DM from ${dmCandidate.name} (${dmCandidate.id}, Bond: ${dmCandidate.specialDynamic}, DM intensity: ${dmCandidate.dmFrequency}) showing their Private Self (guard down, realistic interest/concern/teasing rather than hollow praise) ${isGossipGirlPost ? `messaging ${input.player.name} privately to talk about the new Gossip Girl blast without knowing ${input.player.name} wrote it.` : "reacting privately to the player's post."}` : ''}`,
     schema,
     maxOutputTokens: 8192,
   });
@@ -357,7 +408,8 @@ ${dmCandidate ? `6. Also write proactiveDmText: a quick 1-2 sentence DM from ${d
     return built;
   };
 
-  const builtComments = mapComments(result.comments, 'cmt');
+  const maxPrimaryComments = isGossipGirlPost ? MAX_NEWS_AUTO_COMMENTS : MAX_STUDENT_AUTO_COMMENTS;
+  const builtComments = mapComments(result.comments, 'cmt').slice(0, maxPrimaryComments);
 
   const followerDelta = calculateRealisticFollowerGain({
     currentFollowers: input.player.followers,
@@ -378,7 +430,10 @@ ${dmCandidate ? `6. Also write proactiveDmText: a quick 1-2 sentence DM from ${d
             : newsAccounts[0].id,
           headline: result.newsLeakHeadline,
           content: result.newsLeakContent,
-          comments: mapComments(result.newsLeakReactions ?? [], 'leak-cmt'),
+          comments: mapComments(result.newsLeakReactions ?? [], 'leak-cmt').slice(
+            0,
+            MAX_NEWS_AUTO_COMMENTS,
+          ),
         }
       : null;
 
@@ -442,9 +497,6 @@ export async function generateDmReply(input: {
       replyText: { type: Type.STRING },
       relationshipDelta: { type: Type.INTEGER },
       thoughtBubble: { type: Type.STRING },
-      shouldTriggerGossip: { type: Type.BOOLEAN },
-      gossipHeadline: { type: Type.STRING },
-      gossipBody: { type: Type.STRING },
     },
     required: ['replyText', 'relationshipDelta', 'thoughtBubble'],
   };
@@ -459,57 +511,49 @@ export async function generateDmReply(input: {
 
   const loreRules = buildUniverseLoreRules(input.universeName, input.currentActTitle);
   const friendshipPct = relationshipScoreToPercent(input.recipient.relationshipScore);
+  const recipientPsychology = formatCharacterPsychologyBlock(input.recipient, true);
 
   const res = await generateJsonWithFallback<{
     replyText: string;
     relationshipDelta: number;
     thoughtBubble?: string;
-    shouldTriggerGossip?: boolean;
-    gossipHeadline?: string;
-    gossipBody?: string;
   }>({
-    systemInstruction: `Write realistic, fast, in-character DMs for STATUS: PULSE. ${INTERNET_VOICE_RULE} ${loreRules}
-Match ${input.recipient.name}'s full character description (Bio), Personality, DM intensity (${input.recipient.dmFrequency}), and Bond Tag (${input.recipient.specialDynamic}) strictly.
+    systemInstruction: `Write realistic, fast, in-character private DMs for STATUS: PULSE. ${INTERNET_VOICE_RULE}
+${loreRules}
+PRIVATE DM DEPTH RULE:
+- Match ${input.recipient.name}'s Bio, Personality, Core Values, Flaws & Triggers, Private Self, What Draws Them To Player, DM intensity (${input.recipient.dmFrequency}), and Bond Tag (${input.recipient.specialDynamic}) strictly.
+- Because this is a PRIVATE DM, let ${input.recipient.name} drop part of their public mask—be real, candid, teasing, guardedly vulnerable, or bluntly honest depending on trust, and naturally recall their Recent Memory if relevant.
+- STRICT KNOWLEDGE BOUNDARY: ${input.recipient.name} ONLY knows what is in this DM conversation, their own Recent Memory, and public campus life. NEVER reference private DMs the player had with other characters.
 RELATIONSHIP RULE: Evaluate the situational significance of this exchange carefully. relationshipDelta is in PERCENT (strictly -3 to +3 max):
 - 0 for dry/neutral small talk
 - +/-1 for light warmth, humor, or minor friction
-- +/-2 for genuine emotional vulnerability, support, or sharp conflict
-- +/-3 ONLY if something truly major happened (big secret trusted, huge apology/betrayal, romantic/dramatic breakthrough).
-ANONYMOUS GOSSIP RULE: If the player's DM or attached photo involves juicy campus drama, secret rendezvous, flirting, rivalry, or late-night rule-breaking, set shouldTriggerGossip=true and write an anonymous Hogwarts/campus gossip wire update (gossipHeadline + gossipBody) reporting what ${input.player.name} (${input.player.handle}) was just spotted or rumored doing with ${input.recipient.name}!`,
+- +/-2 for genuine emotional vulnerability, support, or clashing with their Core Values / Flaws
+- +/-3 ONLY if something truly major happened (big secret trusted, huge apology/betrayal, romantic/dramatic breakthrough).`,
     prompt: `Universe: ${input.universeName}${input.currentActTitle ? ` | Act: ${input.currentActTitle}` : ''}
 Recipient: ${input.recipient.name} (${input.recipient.handle}) | ${input.recipient.role}
 Character Description (Bio): ${input.recipient.bio}
 Personality: ${input.recipient.personality}
+${recipientPsychology}
 Specific Bond Tag: ${input.recipient.specialDynamic} | Unified Friendship: ${friendshipPct}%
 Player (from New York): ${input.player.name} (${input.player.handle})
 
-Recent DMs:
+Recent DMs (ONLY between ${input.player.name} and ${input.recipient.name}):
 ${recentHistory || '(First DM)'}
 
 Player sent: "${input.userMessage}"${input.hasImage ? ' [Player attached a photo in this DM]' : ''}
 
 Write:
-1. replyText: ${input.recipient.name}'s reply (1-3 punchy sentences strictly matching their bio & personality${input.hasImage ? ', explicitly reacting to the photo they just received' : ''}).
+1. replyText: ${input.recipient.name}'s TikTok/Gen-Z text reply (1-3 punchy sentences strictly matching their private self, values, and personality${input.hasImage ? ', explicitly reacting to the photo they just received' : ''}).
 2. relationshipDelta: integer strictly from -3 to +3 based on situation weight.
-3. thoughtBubble: ${input.recipient.name}'s private unfiltered inner thought right now (1-2 short sentences) reacting to what the player just said.
-4. Optionally shouldTriggerGossip=true with gossipHeadline and gossipBody if an anonymous gossip wire would report a blind item / sighting about ${input.player.name}'s move with ${input.recipient.name}.`,
+3. thoughtBubble: ${input.recipient.name}'s private unfiltered inner thought right now (1-2 short sentences) reacting STRICTLY to this DM exchange with ${input.player.name}.`,
     schema,
   });
-
-  const gossipLeak =
-    res.shouldTriggerGossip && res.gossipHeadline?.trim() && res.gossipBody?.trim()
-      ? {
-          authorId: '',
-          headline: res.gossipHeadline.trim(),
-          content: res.gossipBody.trim(),
-        }
-      : null;
 
   return {
     replyText: res.replyText,
     relationshipDelta: clampRelationshipPercentDelta(res.relationshipDelta),
     thoughtBubble: res.thoughtBubble?.trim() || undefined,
-    gossipLeak,
+    gossipLeak: null,
   };
 }
 
@@ -546,9 +590,9 @@ export async function generateActivityScene(input: {
   const attendeeText = activeAttendees
     .map(
       (a) =>
-        `${a.id} | ${a.name} | ${a.role} | Bond:${a.specialDynamic} (Friendship:${relationshipScoreToPercent(a.relationshipScore)}%) | Personality: ${a.personality} | Bio: ${a.bio}`,
+        `${a.id} | ${a.name} | ${a.role} | Bond:${a.specialDynamic} (Friendship:${relationshipScoreToPercent(a.relationshipScore)}%) | Personality: ${a.personality} | Bio: ${a.bio}\n${formatCharacterPsychologyBlock(a, true)}`,
     )
-    .join('\n');
+    .join('\n---\n');
 
   const newsOptions = activeNews.map((n) => `${n.id} (${n.name})`).join(', ');
   const observerPool = activeAttendees.slice(0, 12).map((a) => `${a.id} (${a.name})`).join(', ');
@@ -674,13 +718,17 @@ export async function generateActivityScene(input: {
     leakAuthorId: string;
     leakReactions?: Array<{ authorId: string; text: string; replyToIndex?: number }>;
   }>({
-    systemInstruction: `You are the scene director for STATUS: PULSE. ${loreRules}
+    systemInstruction: `You are the scene director for STATUS: PULSE. ${INTERNET_VOICE_RULE}
+${loreRules}
+${NPC_COMMENT_INTERACTION_RULE}
 Return vivid English scenes split into alternating "narration" blocks and "dialogue" blocks.
+1-ON-1 / PRIVATE ACTIVITY DEPTH RULE:
+- In Activities, attendees drop their polished public masks and show their Private Self, Core Values, Flaws & Triggers, and what genuinely draws them to ${input.player.name}—letting real chemistry, friction, care, banter, or vulnerability play out naturally.
+- Reference their Recent Memory with the player organically when it fits the moment.
 ${protagonistDialogueRule}
-Also write an Anonymous Gossip / News Account leak report (if Gossip Girl is chosen, write in her signature "Spotted: ... You know you love me. XOXO, Gossip Girl." style) AND 6-8 realistic internet reactions from onlookers.
-RELATIONSHIP & THOUGHT RULE:
-- Evaluate how significant the scene is for each attendee. Set delta in PERCENT strictly from -3 to +3 (0 = uneventful, +/-1 = pleasant or awkward chat, +/-2 = genuine bonding or heated clash, +/-3 = ONLY huge turning points like saving someone, betrayals, deep confessions).
-- Provide thoughtUpdates with each attendee's private post-scene inner thought (1-2 short sentences) reflecting their Bio, Personality, and Bond Tag.`,
+Also write an Anonymous Gossip / News Account report STRICTLY grounded in what actually happened in this Activity scene (never invent extra fake incidents that didn't happen in the scene) AND 6-10 realistic TikTok/Gen-Z internet reactions from onlookers who support, mock, or argue with each other via replyToIndex (NEVER more than ${MAX_NEWS_AUTO_COMMENTS}).
+RELATIONSHIP RULE:
+- Evaluate how significant the scene is for each attendee. Set delta in PERCENT strictly from -3 to +3 (0 = uneventful, +/-1 = pleasant or awkward chat, +/-2 = genuine bonding, vulnerability, or value clash, +/-3 = ONLY huge turning points like saving someone, betrayals, deep confessions).`,
     prompt: `Universe: ${input.universeName} (${input.universeSetting})${input.currentActTitle ? ` | Act: ${input.currentActTitle}` : ''}
 Protagonist (Player Character): ${input.player.name} (${input.player.role}, ID: ${input.player.id})
 Time & Setting: ${input.timeSetting}
@@ -695,9 +743,9 @@ ${input.revisionPrompt ? `Additional Scene Direction: "${input.revisionPrompt}"\
 
 Produce:
 1. generatedPremise: a concise 1-sentence title/premise summarizing this scene.
-2. 6-9 crisp segments alternating second-person "narration" (describing what happens and what "you" do) and "dialogue" (spoken by attending NPCs${allowPlayerDialogue ? `, PLUS ${input.player.name}'s spoken lines from Your Reaction if they spoke` : ''}).
-3. relationshipChanges (-3 to +3 per attendee based on gravity) and thoughtUpdates for attendees.
-4. Choose an Anonymous News / Gossip Account from [${newsOptions || 'news'}] for leakAuthorId plus 6-8 internet comment reactions (${observerPool}).`,
+2. 6-9 crisp segments alternating second-person "narration" (describing what happens and what "you" do) and "dialogue" (spoken by attending NPCs in natural Gen-Z/character voice${allowPlayerDialogue ? `, PLUS ${input.player.name}'s spoken lines from Your Reaction if they spoke` : ''}).
+3. relationshipChanges (-3 to +3 per attendee based on gravity). Leave thoughtUpdates empty [].
+4. Choose an Anonymous News / Gossip Account from [${newsOptions || 'news'}] for leakAuthorId reporting ONLY what actually happened in this scene, plus 6-10 TikTok/Gen-Z internet comment reactions (${observerPool}) where commenters actively support, mock, or argue with each other via replyToIndex.`,
     schema,
   });
 
@@ -753,16 +801,12 @@ Produce:
       characterId: rc.characterId,
       delta: clampRelationshipPercentDelta(rc.delta),
     })),
-    thoughtUpdates: (res.thoughtUpdates ?? [])
-      .filter((tu) => validAttIds.has(tu.characterId) && Boolean(tu.thought?.trim()))
-      .map((tu) => ({
-        characterId: tu.characterId,
-        thought: tu.thought.trim(),
-      })),
+    // Thought bubbles strictly originate from public feed posts & direct DMs only.
+    thoughtUpdates: [],
     leakHeadline: res.leakHeadline,
     leakPostBody: res.leakPostBody,
     leakAuthorId,
-    leakComments,
+    leakComments: leakComments.slice(0, MAX_NEWS_AUTO_COMMENTS),
   };
 }
 
@@ -796,10 +840,12 @@ export async function generateNextDayPulse(input: {
   const dmCandidate2 =
     remainingForDm.length > 0 ? pickNpcForAutonomousDm(remainingForDm, Math.random()) : null;
 
-  const newsTargetCount =
+  const newsTargetCount = Math.min(
+    MAX_NEWS_AUTO_COMMENTS,
     npcs.length >= 20
-      ? Math.min(38, getTargetCommentCount(news[0]?.followers ?? 130000, true, true, npcs.length))
-      : Math.max(4, npcs.length);
+      ? getTargetCommentCount(news[0]?.followers ?? 130000, true, true, npcs.length)
+      : Math.max(4, npcs.length),
+  );
 
   const castSummary = formatCompactCastList(activeChars);
   const loreRules = buildUniverseLoreRules(input.universeName, input.currentActTitle);
@@ -880,14 +926,16 @@ export async function generateNextDayPulse(input: {
   }>({
     systemInstruction: `Advance STATUS: PULSE to Day ${input.dayNumber}. ${INTERNET_VOICE_RULE}
 ${loreRules}
-NPC DAILY LIFE RULE: NPCs post frequently about EVERYTHING—daily life, what they are doing right now, training, school subjects, professors, essays, dorm food, crushes, and hallway drama.
+${ANONYMOUS_NEWS_TRUTH_RULE}
+${NPC_COMMENT_INTERACTION_RULE}
+NPC DAILY LIFE RULE: NPCs post frequently about EVERYTHING—daily life, what they are doing right now, sports & training, school subjects, professors, essays, dorm food, crushes, and hallway drama.
 PHOTO RULE: For both feed posts and stories, include a concise 3-5 word Pinterest aesthetic imageQuery that strictly matches the post content or story caption and fits ${input.universeName} logically (e.g. potions bottles, quidditch pitch, LA rooftop, forest fog).
-ANONYMOUS GOSSIP & SCHOOL NEWSPAPER RULE: Anonymous gossip accounts (${news.map((n) => `${n.name} (${n.id})`).join(' / ')}) actively track and report on what the player (${input.player.name}, ${input.player.handle}) has been doing! Post 0 MUST be an anonymous gossip update by ${news[0]?.id ?? 'news'} directly reporting on ${input.player.name}'s recent activities, posts, comments, DMs, or campus sightings, with ${newsTargetCount} distinct non-news student comments reacting to the gossip AND debating each other (use replyToIndex). Keep each comment crisp and authentic (1 sentence).`,
+SCHOOL NEWSPAPER & CAMPUS LIFE RULE: Anonymous news accounts (${news.map((n) => `${n.name} (${n.id})`).join(' / ')}) MUST cover general school/campus life (sports matches/tryouts, professors, exams, strict decrees, House Cup standings, campus events, or drama between OTHER NPCs). NEVER fabricate sightings, curfew breaks, or fake actions about ${input.player.name}! Post 0 MUST be a campus-life news/gazette/wire post by ${news[0]?.id ?? 'news'} with up to ${newsTargetCount} (NEVER more than ${MAX_NEWS_AUTO_COMMENTS}) distinct non-news student comments where characters actively reply to each other (supporting, mocking, and arguing via replyToIndex).`,
     prompt: `Universe: ${input.universeName} (${input.universeSetting})
 Day ${input.dayNumber}${input.currentActTitle ? ` | Act: ${input.currentActTitle}` : ''}
 Protagonist (from New York): ${input.player.name} (${input.player.handle}), Followers: ${input.player.followers}, Rep: ${input.player.reputation}
 
-Recent Player Activity & Moves on Campus (Anonymous gossip wires MUST report on these!):
+Recent Verified Public Feed Activity (for optional natural context ONLY — NEVER invent sightings or rumors about the player!):
 ${playerActionsSummary}
 
 Active Cast (${activeChars.length} accounts — pull diverse commentators across all houses/roles!):
@@ -895,10 +943,10 @@ ${castSummary}
 
 Instructions:
 1. Generate 4 posts with matching Pinterest imageQuery:
-   - Post 0: Breaking anonymous gossip scoop from ${news[0]?.id ?? 'news'} (${news[0]?.name ?? 'Anonymous Wire'}) with isLeak=true, leakHeadline, and content specifically updating the school on what ${input.player.name} (${input.player.handle}) has been doing based on Recent Player Activity above, plus ${newsTargetCount} distinct student comments debating it!
-   - Posts 1-3: Everyday autonomous posts from diverse cast members (consider ${featuredNpcAuthors.join(', ')}) posting about training, classes, professors, homework, food, or daily life (isLeak=false), each with 5-7 lively replies where students reply to each other.
+   - Post 0: Campus-life report from ${news[0]?.id ?? 'news'} (${news[0]?.name ?? 'Campus Wire'}) with isLeak=true, leakHeadline, and content covering REAL general school/campus life (sports/Quidditch drama, professors & classes, exam/rule announcements, dining hall/campus events, or rivalries between OTHER students — NEVER invent fake sightings about ${input.player.name}!), plus up to ${newsTargetCount} (NEVER more than ${MAX_NEWS_AUTO_COMMENTS}) distinct Gen-Z/TikTok student comments where characters support, mock, and argue with each other via replyToIndex!
+   - Posts 1-3: Everyday autonomous posts from diverse cast members (consider ${featuredNpcAuthors.join(', ')}) posting about sports, training, classes, professors, homework, food, or daily life (isLeak=false), each with 4-${MAX_STUDENT_AUTO_COMMENTS} (STRICTLY max ${MAX_STUDENT_AUTO_COMMENTS}) lively TikTok/Gen-Z replies where characters actively support, mock, or argue with each other (use replyToIndex on at least 2 replies per post).
 2. Generate 1 Story update from an active non-news character with caption and matching imageQuery fitting ${input.universeName}.
-3. Generate unpromptedDms from: ${dmTargets.join(', ') || npcs[0]?.id}. Make sure at least ${dmTargets.length || 1} proactive DM(s) are included!`,
+3. Generate unpromptedDms from: ${dmTargets.join(', ') || npcs[0]?.id}. Make sure at least ${dmTargets.length || 1} proactive DM(s) are included—written in their Private Self with genuine interest, banter, teasing, or check-in energy (never hollow cheerleading)!`,
     schema,
     maxOutputTokens: 8192,
   });
@@ -926,33 +974,43 @@ Instructions:
     ),
   ]);
 
+  const newsIdSet = new Set(news.map((n) => n.id));
+
   return {
-    posts: rawPosts.map((p, idx) => ({
-      authorId: validIds.has(p.authorId)
+    posts: rawPosts.map((p, idx) => {
+      const resolvedAuthorId = validIds.has(p.authorId)
         ? p.authorId
         : idx === 0 && news[0]
           ? news[0].id
-          : npcs[idx % Math.max(1, npcs.length)]?.id ?? fallbackNpc,
-      content: p.content,
-      image: postImages[idx],
-      isLeak: Boolean(p.isLeak),
-      leakHeadline: p.leakHeadline,
-      comments: (p.comments ?? [])
-        .map((c, cIdx) => {
-          const cleanText = sanitizeAiCommentText(c.text);
-          if (!cleanText) return null;
-          return {
-            authorId: validIds.has(c.authorId)
-              ? c.authorId
-              : npcs[cIdx % Math.max(1, npcs.length)]?.id ?? fallbackNpc,
-            text: cleanText,
-            replyToIndex: c.replyToIndex,
-          };
-        })
-        .filter((c): c is { authorId: string; text: string; replyToIndex: number | undefined } =>
-          Boolean(c),
-        ),
-    })),
+          : npcs[idx % Math.max(1, npcs.length)]?.id ?? fallbackNpc;
+      const maxComments =
+        newsIdSet.has(resolvedAuthorId) || Boolean(p.isLeak)
+          ? MAX_NEWS_AUTO_COMMENTS
+          : MAX_STUDENT_AUTO_COMMENTS;
+      return {
+        authorId: resolvedAuthorId,
+        content: p.content,
+        image: postImages[idx],
+        isLeak: Boolean(p.isLeak),
+        leakHeadline: p.leakHeadline,
+        comments: (p.comments ?? [])
+          .map((c, cIdx) => {
+            const cleanText = sanitizeAiCommentText(c.text);
+            if (!cleanText) return null;
+            return {
+              authorId: validIds.has(c.authorId)
+                ? c.authorId
+                : npcs[cIdx % Math.max(1, npcs.length)]?.id ?? fallbackNpc,
+              text: cleanText,
+              replyToIndex: c.replyToIndex,
+            };
+          })
+          .filter((c): c is { authorId: string; text: string; replyToIndex: number | undefined } =>
+            Boolean(c),
+          )
+          .slice(0, maxComments),
+      };
+    }),
     story: {
       authorId: storyAuthor,
       caption: storyCaption,
@@ -994,10 +1052,12 @@ export async function generateAutonomousFeedBurst(input: {
   const news = activeChars.filter((c) => c.isNewsAccount);
   const dmCandidate = pickNpcForAutonomousDm(npcs, Math.random());
 
-  const newsTargetCount =
+  const newsTargetCount = Math.min(
+    MAX_NEWS_AUTO_COMMENTS,
     npcs.length >= 20
-      ? Math.min(36, getTargetCommentCount(news[0]?.followers ?? 130000, true, true, npcs.length))
-      : Math.max(4, npcs.length);
+      ? getTargetCommentCount(news[0]?.followers ?? 130000, true, true, npcs.length)
+      : Math.max(4, npcs.length),
+  );
 
   const castSummary = formatCompactCastList(activeChars);
   const loreRules = buildUniverseLoreRules(input.universeName, input.currentActTitle);
@@ -1087,13 +1147,15 @@ export async function generateAutonomousFeedBurst(input: {
   }>({
     systemInstruction: `Simulate live autonomous internet activity on STATUS: PULSE. ${INTERNET_VOICE_RULE}
 ${loreRules}
-NPCs post constantly about everything: daily life, what they're doing right now, training, subjects, professors, essays, dining hall chaos, and gossip.
+${ANONYMOUS_NEWS_TRUTH_RULE}
+${NPC_COMMENT_INTERACTION_RULE}
+NPCs post constantly about everything: daily life, sports & training, subjects, professors, essays, dining hall chaos, and school events.
 PHOTO RULE: For both newPosts and story, provide a concise 3-5 word Pinterest aesthetic imageQuery that strictly matches the post content or story caption and fits ${input.universeName} logically.
-ANONYMOUS GOSSIP RULE: Anonymous gossip accounts (${news.map((n) => `${n.name} (${n.id})`).join(' / ')}) actively post updates about what the player (${input.player.name}, ${input.player.handle}) is doing! Post 2 MUST be an anonymous gossip update (isLeak=true) specifically reporting on ${input.player.name}'s latest moves, posts, comments, DMs, or activities, with ${newsTargetCount} distinct cast replies debating the news and replying to each other (use replyToIndex). Keep replies punchy (1 sentence).`,
+CAMPUS NEWS WIRE RULE: Anonymous news/school newspaper accounts (${news.map((n) => `${n.name} (${n.id})`).join(' / ')}) MUST post about overall school/campus life (sports, Quidditch/team rivalries, professors, classes, exam/curfew announcements, campus events, or drama between OTHER NPCs). NEVER invent fake sightings, rumors, or off-screen actions about ${input.player.name}! Post 2 MUST be a campus-life news update (isLeak=true) with up to ${newsTargetCount} (NEVER more than ${MAX_NEWS_AUTO_COMMENTS}) distinct cast replies where characters actively support, mock, and argue with each other via replyToIndex.`,
     prompt: `Universe: ${input.universeName} (${input.universeSetting}) | Day ${input.dayNumber}
 Player (from New York): ${input.player.name} (${input.player.handle})
 
-Recent Player Actions (Anonymous gossip wire MUST report on what ${input.player.name} has been doing!):
+Recent Verified Public Feed Activity (NEVER invent fake sightings or rumors about the player!):
 ${playerActionsSummary}
 
 Recent Feed Posts (0-based index):
@@ -1104,11 +1166,11 @@ ${castSummary}
 
 Instructions:
 1. Generate 3 brand-new posts with matching Pinterest imageQuery:
-   - Posts 0 & 1: Everyday life/class/training/professor posts by diverse NPCs (try ${suggestedSpeakers.join(', ')}), isLeak=false, each with 5-6 comments debating each other.
-   - Post 2: Breaking anonymous gossip scoop from ${news[0]?.id ?? news[1]?.id ?? 'news'} (${news[0]?.name ?? 'Anonymous Wire'}), isLeak=true with leakHeadline, specifically updating everyone on what ${input.player.name} (${input.player.handle}) has just been doing, plus ${newsTargetCount} distinct student replies reacting to the article and to each other!
+   - Posts 0 & 1: Everyday life/sports/class/professor posts by diverse NPCs (try ${suggestedSpeakers.join(', ')}), isLeak=false, each with 4-${MAX_STUDENT_AUTO_COMMENTS} (STRICTLY max ${MAX_STUDENT_AUTO_COMMENTS}) TikTok/Gen-Z comments where characters actively support, mock, and argue with each other via replyToIndex.
+   - Post 2: Campus-life report from ${news[0]?.id ?? news[1]?.id ?? 'news'} (${news[0]?.name ?? 'Campus Wire'}), isLeak=true with leakHeadline, covering REAL general school life (sports/matches, professors/classes, rules, campus events, or other students' drama — NEVER fabricating sightings about ${input.player.name}!), plus up to ${newsTargetCount} (NEVER more than ${MAX_NEWS_AUTO_COMMENTS}) distinct Gen-Z student replies supporting, mocking, and arguing with each other via replyToIndex!
 2. Generate 1 Story update from a non-news NPC with caption and matching imageQuery fitting ${input.universeName}.
-3. Generate 4 new reactionsToExistingPosts (postIndex 0..3) from different cast members.
-${dmCandidate ? `4. Generate 1 proactive unpromptedDm from ${dmCandidate.id} (${dmCandidate.name}, DM:${dmCandidate.dmFrequency}) texting the player unprompted about campus life or recent drama.` : '4. Optionally include 1 proactive DM from an active NPC.'}`,
+3. Generate 4 new reactionsToExistingPosts (postIndex 0..3) from different cast members reacting to the post or supporting/roasting/arguing with the thread.
+${dmCandidate ? `4. Generate 1 proactive unpromptedDm from ${dmCandidate.id} (${dmCandidate.name}, DM:${dmCandidate.dmFrequency}) texting the player unprompted in their Private Self with grounded curiosity, banter, concern, or teasing (never hollow flattery).` : '4. Optionally include 1 proactive DM from an active NPC.'}`,
     schema,
     maxOutputTokens: 8192,
   });
@@ -1143,33 +1205,43 @@ ${dmCandidate ? `4. Generate 1 proactive unpromptedDm from ${dmCandidate.id} (${
     };
   }
 
+  const newsIdSet = new Set(news.map((n) => n.id));
+
   return {
-    newPosts: rawNewPosts.map((p, idx) => ({
-      authorId: validIds.has(p.authorId)
+    newPosts: rawNewPosts.map((p, idx) => {
+      const resolvedAuthorId = validIds.has(p.authorId)
         ? p.authorId
         : idx === 2 && news[0]
           ? news[0].id
-          : npcs[idx % Math.max(1, npcs.length)]?.id ?? fallbackNpc,
-      content: p.content,
-      image: resolvedImages[idx],
-      isLeak: Boolean(p.isLeak),
-      leakHeadline: p.leakHeadline,
-      comments: (p.comments ?? [])
-        .map((c, cIdx) => {
-          const cleanText = sanitizeAiCommentText(c.text);
-          if (!cleanText) return null;
-          return {
-            authorId: validIds.has(c.authorId)
-              ? c.authorId
-              : npcs[cIdx % Math.max(1, npcs.length)]?.id ?? fallbackNpc,
-            text: cleanText,
-            replyToIndex: c.replyToIndex,
-          };
-        })
-        .filter((c): c is { authorId: string; text: string; replyToIndex: number | undefined } =>
-          Boolean(c),
-        ),
-    })),
+          : npcs[idx % Math.max(1, npcs.length)]?.id ?? fallbackNpc;
+      const maxComments =
+        newsIdSet.has(resolvedAuthorId) || Boolean(p.isLeak)
+          ? MAX_NEWS_AUTO_COMMENTS
+          : MAX_STUDENT_AUTO_COMMENTS;
+      return {
+        authorId: resolvedAuthorId,
+        content: p.content,
+        image: resolvedImages[idx],
+        isLeak: Boolean(p.isLeak),
+        leakHeadline: p.leakHeadline,
+        comments: (p.comments ?? [])
+          .map((c, cIdx) => {
+            const cleanText = sanitizeAiCommentText(c.text);
+            if (!cleanText) return null;
+            return {
+              authorId: validIds.has(c.authorId)
+                ? c.authorId
+                : npcs[cIdx % Math.max(1, npcs.length)]?.id ?? fallbackNpc,
+              text: cleanText,
+              replyToIndex: c.replyToIndex,
+            };
+          })
+          .filter((c): c is { authorId: string; text: string; replyToIndex: number | undefined } =>
+            Boolean(c),
+          )
+          .slice(0, maxComments),
+      };
+    }),
     story: resolvedStory,
     reactionsToExistingPosts: (res.reactionsToExistingPosts ?? [])
       .map((r, idx) => {
@@ -1200,6 +1272,10 @@ export async function generateCustomCharacter(input: {
   role: string;
   bio: string;
   personality: string;
+  coreValues: string[];
+  flawsAndTriggers: string[];
+  publicMaskVsPrivateSelf: string;
+  whatDrawsThemToPlayer: string;
   specialDynamic: string;
   relationshipScore: number;
   dmFrequency: 'low' | 'medium' | 'high';
@@ -1213,6 +1289,10 @@ export async function generateCustomCharacter(input: {
       role: { type: Type.STRING },
       bio: { type: Type.STRING },
       personality: { type: Type.STRING },
+      coreValues: { type: Type.ARRAY, items: { type: Type.STRING } },
+      flawsAndTriggers: { type: Type.ARRAY, items: { type: Type.STRING } },
+      publicMaskVsPrivateSelf: { type: Type.STRING },
+      whatDrawsThemToPlayer: { type: Type.STRING },
       specialDynamic: { type: Type.STRING },
       relationshipScore: { type: Type.INTEGER },
       dmFrequency: { type: Type.STRING },
@@ -1224,6 +1304,10 @@ export async function generateCustomCharacter(input: {
       'role',
       'bio',
       'personality',
+      'coreValues',
+      'flawsAndTriggers',
+      'publicMaskVsPrivateSelf',
+      'whatDrawsThemToPlayer',
       'specialDynamic',
       'relationshipScore',
       'dmFrequency',
@@ -1233,10 +1317,10 @@ export async function generateCustomCharacter(input: {
 
   return generateJsonWithFallback({
     systemInstruction:
-      'Create a vivid, original character profile in 100% English for STATUS: PULSE.',
+      'Create a vivid, psychologically grounded, original character profile in 100% English for STATUS: PULSE. Include 2-3 authentic coreValues, 2-3 realistic flawsAndTriggers, a sharp publicMaskVsPrivateSelf contrast, and a compelling whatDrawsThemToPlayer hook (avoid generic flattery).',
     prompt: `Universe: ${input.universeName} (${input.universeSetting})
 Concept: "${input.concept}"
-Return name, @handle, role, punchy social bio, personality, specialDynamic, relationshipScore (-80 to 80), dmFrequency ("low" | "medium" | "high"), and isNewsAccount boolean.`,
+Return name, @handle, role, punchy Gen-Z social bio, personality, coreValues (2-3 principles), flawsAndTriggers (2-3 insecurities/blind spots), publicMaskVsPrivateSelf, whatDrawsThemToPlayer, specialDynamic, relationshipScore (-80 to 80), dmFrequency ("low" | "medium" | "high"), and isNewsAccount boolean.`,
     schema,
   });
 }
@@ -1258,6 +1342,10 @@ export async function generateCustomUniverse(input: {
     role: string;
     bio: string;
     personality: string;
+    coreValues: string[];
+    flawsAndTriggers: string[];
+    publicMaskVsPrivateSelf: string;
+    whatDrawsThemToPlayer: string;
     specialDynamic: string;
     relationshipScore: number;
     dmFrequency: 'low' | 'medium' | 'high';
@@ -1287,6 +1375,10 @@ export async function generateCustomUniverse(input: {
             role: { type: Type.STRING },
             bio: { type: Type.STRING },
             personality: { type: Type.STRING },
+            coreValues: { type: Type.ARRAY, items: { type: Type.STRING } },
+            flawsAndTriggers: { type: Type.ARRAY, items: { type: Type.STRING } },
+            publicMaskVsPrivateSelf: { type: Type.STRING },
+            whatDrawsThemToPlayer: { type: Type.STRING },
             specialDynamic: { type: Type.STRING },
             relationshipScore: { type: Type.INTEGER },
             dmFrequency: { type: Type.STRING },
@@ -1298,6 +1390,10 @@ export async function generateCustomUniverse(input: {
             'role',
             'bio',
             'personality',
+            'coreValues',
+            'flawsAndTriggers',
+            'publicMaskVsPrivateSelf',
+            'whatDrawsThemToPlayer',
             'specialDynamic',
             'relationshipScore',
             'dmFrequency',
@@ -1325,9 +1421,9 @@ export async function generateCustomUniverse(input: {
 
   return generateJsonWithFallback({
     systemInstruction:
-      'Create a complete playable social media life-simulator universe in 100% English for STATUS: PULSE. Protagonist comes from New York. Include 6 characters: 5 vivid cast members + 1 Anonymous News Account (isNewsAccount=true).',
+      'Create a complete playable social media life-simulator universe in 100% English for STATUS: PULSE. Protagonist comes from New York. Include 6 characters: 5 psychologically grounded cast members (each with 2-3 coreValues, 2-3 flawsAndTriggers, publicMaskVsPrivateSelf, and whatDrawsThemToPlayer) + 1 Anonymous News Account (isNewsAccount=true).',
     prompt: `User Universe Idea: "${input.concept}"
-Generate universe name, tagline, setting, themeDescription, default protagonist from New York, 6 characters (with dmFrequency "low"|"medium"|"high"), and an opening gossip post.`,
+Generate universe name, tagline, setting, themeDescription, default protagonist from New York, 6 characters (with dmFrequency "low"|"medium"|"high" and deep character psychology fields), and an opening gossip post.`,
     schema,
   });
 }
@@ -1339,6 +1435,8 @@ export async function generateThreadReply(input: {
   postContent: string;
   postAuthorId?: string;
   replyToHandle?: string;
+  replyToCommentId?: string;
+  playerCommentId?: string;
   existingComments: FeedComment[];
   playerCommentText: string;
   hasImage?: boolean;
@@ -1390,13 +1488,14 @@ export async function generateThreadReply(input: {
   const loreRules = buildUniverseLoreRules(input.universeName, input.currentActTitle);
 
   const recentThreadContext = input.existingComments
-    .slice(-6)
+    .slice(-8)
     .map((c) => {
       const author =
-        c.authorId === input.player.id
+        c.authorId === input.player.id || c.authorId === 'player'
           ? input.player
           : activeChars.find((ch) => ch.id === c.authorId);
-      return `- ${author?.name ?? c.authorId} (${author?.handle ?? ''}): ${c.image ? '[Attached photo] ' : ''}"${c.text}"`;
+      const replyPrefix = c.replyToHandle ? ` [replying to ${c.replyToHandle}]` : '';
+      return `- ${author?.name ?? c.authorId} (${author?.handle ?? ''})${replyPrefix}: ${c.image ? '[Attached photo] ' : ''}"${c.text}"`;
     })
     .join('\n');
 
@@ -1414,9 +1513,18 @@ export async function generateThreadReply(input: {
           type: Type.OBJECT,
           properties: {
             authorId: { type: Type.STRING },
-            text: { type: Type.STRING },
-            replyToIndex: { type: Type.INTEGER },
-            replyingToPlayer: { type: Type.BOOLEAN },
+            text: {
+              type: Type.STRING,
+              description: 'Natural English Gen-Z reply text (never a bare number or index).',
+            },
+            replyToIndex: {
+              type: Type.INTEGER,
+              description: 'Optional 0-based index of an earlier reply in this batch when chaining onto another NPC reply.',
+            },
+            replyingToPlayer: {
+              type: Type.BOOLEAN,
+              description: 'True when replying directly to the player comment.',
+            },
           },
           required: ['authorId', 'text'],
         },
@@ -1465,16 +1573,20 @@ export async function generateThreadReply(input: {
     gossipHeadline?: string;
     gossipBody?: string;
   }>({
-    systemInstruction: `You are the live conversation simulation engine for STATUS: PULSE. ${INTERNET_VOICE_RULE} ${loreRules}
-CRITICAL CHARACTER VOICE RULE:
-Every replying NPC MUST respond actively to the player's comment${input.hasImage ? ' (and the photo they attached!)' : ''} and strongly reflect their own Character Bio/Description, Personality traits, Role, and Bond Tag with the player (do not sound generic!).
-- ${postAuthor && !postAuthor.isNewsAccount ? `The original post author (${postAuthor.name}, ${postAuthor.id}) or ` : ''}${repliedToChar && !repliedToChar.isNewsAccount ? `the person replied to (${repliedToChar.name}, ${repliedToChar.id}) ` : ''}should actively jump into the reply thread when natural.
-- Set replyingToPlayer=true when directly replying to ${input.player.handle}, or set replyToIndex to chain onto another new NPC reply.
+    systemInstruction: `You are the live conversation simulation engine for STATUS: PULSE. ${INTERNET_VOICE_RULE}
+${loreRules}
+${ANONYMOUS_NEWS_TRUTH_RULE}
+${NPC_COMMENT_INTERACTION_RULE}
+CRITICAL REPLY CHAIN RULE:
+- You MUST generate 2-4 active NPC replies that form a real back-and-forth REPLY CHAIN stemming directly from ${input.player.name}'s comment${input.hasImage ? ' (and attached photo!)' : ''}!
+- Comment 0 MUST have replyingToPlayer=true and reply directly to ${input.player.name} (${input.player.handle})${repliedToChar && !repliedToChar.isNewsAccount ? ` — ideally from ${repliedToChar.name} (${repliedToChar.id}) since the player replied to them!` : postAuthor && !postAuthor.isNewsAccount ? ` — ideally from ${postAuthor.name} (${postAuthor.id}) or an active thread participant!` : ''}.
+- Subsequent replies (Comments 1-3) MUST either reply directly to ${input.player.name} (replyingToPlayer=true) OR chain onto Comment 0 / an earlier reply in this batch (replyingToPlayer=false, replyToIndex=0 or 1) to SUPPORT, MOCK, or ARGUE with what ${input.player.name} or the previous NPC just said!
+- Do NOT include @handle inside text; the UI renders @handle automatically from reply targeting.
 RELATIONSHIP & THOUGHT RULE:
-- In relationshipChanges, evaluate whether the player's comment meaningfully shifted things with specific NPCs (e.g. defending them, flirting, publicly roasting/exposing them, making a huge confession). Delta is in PERCENT strictly [-3, +3]: 0 = ordinary remark, +/-1 = light warmth or jab, +/-2 = heartfelt praise or sharp burn, +/-3 = ONLY huge dramatic bombshell or deep confession.
-- In thoughtUpdates, write the private inner thought (1-2 short sentences) for each replying character right after reading the player's comment.
+- In relationshipChanges, evaluate whether the player's comment meaningfully shifted things with specific NPCs (e.g. defending them, flirting, publicly roasting/exposing them, making a huge confession). Delta is in PERCENT strictly [-3, +3]: 0 = ordinary remark, +/-1 = light warmth or jab, +/-2 = heartfelt defense/support or sharp burn, +/-3 = ONLY huge dramatic bombshell or deep confession.
+- In thoughtUpdates, write the private inner thought (1-2 short sentences) for each replying character right after reading the player's public comment.
 ANONYMOUS GOSSIP RULE:
-- Anonymous gossip profiles (${newsAccounts.map((n) => `${n.name} (${n.id})`).join(', ') || 'news'}) actively update the school on what ${input.player.name} (${input.player.handle}) is doing! If the player's comment or attached photo is bold, confrontational, flirty, dramatic, or sparks public tea, set shouldTriggerGossip=true with gossipAuthorId, gossipHeadline, and gossipBody reporting on ${input.player.name}'s comment/photo.`,
+- Set shouldTriggerGossip=false for normal comments. ONLY set shouldTriggerGossip=true if the player's actual comment drops a massive public bombshell/scandal, and report STRICTLY on what the player actually wrote (NEVER invent off-screen sightings!).`,
     prompt: `Universe: ${input.universeName} (${input.universeSetting})
 ${postAuthor ? `Post Author: ${postAuthor.name} (${postAuthor.handle})` : ''}
 Post: "${input.postContent}"
@@ -1482,10 +1594,10 @@ ${recentThreadContext ? `Recent Thread:\n${recentThreadContext}\n` : ''}
 Player ${input.player.name} (${input.player.handle})${input.replyToHandle ? ` replying to ${input.replyToHandle}` : ''} just commented${input.hasImage ? ' [WITH ATTACHED PHOTO]' : ''}:
 "${input.playerCommentText}"
 
-Active Cast (check Personality + Bio + Bond strictly for authentic voice):
+Active Cast (check Personality + Bio + Values + Bond strictly for authentic Gen-Z voice):
 ${castSummary}
 
-Generate 2-4 active NPC replies reacting directly to ${input.player.name}'s comment${input.hasImage ? ' and photo' : ''} and each other, plus any situational relationshipChanges (-3 to +3), thoughtUpdates, and optional anonymous gossip wire update (shouldTriggerGossip).`,
+Generate 2-4 active NPC replies forming a real reply chain off ${input.player.name}'s comment${input.hasImage ? ' and photo' : ''} (where Comment 0 replies directly to ${input.player.handle}, and other NPCs jump in to reply to ${input.player.handle} or support/mock/argue with each other via replyToIndex), plus situational relationshipChanges (-3 to +3) and thoughtUpdates.`,
     schema,
   });
 
@@ -1501,17 +1613,27 @@ Generate 2-4 active NPC replies reacting directly to ${input.player.name}'s comm
     const authorId = validIds.has(raw.authorId)
       ? raw.authorId
       : fallbackPool[i % fallbackPool.length].id;
-    const replyTarget =
+
+    // Determine exact chain parent:
+    // - Comment 0 always chains directly onto the player's comment (if playerCommentId provided)
+    // - Any comment with replyingToPlayer=true chains directly onto the player's comment
+    // - Otherwise if replyToIndex points to a previous NPC reply in this batch, chain onto that NPC reply
+    // - Fallback: chain onto the player's comment so every reply stays connected in the chain!
+    const hasValidBatchTarget =
+      i > 0 &&
       !raw.replyingToPlayer &&
       typeof raw.replyToIndex === 'number' &&
       raw.replyToIndex >= 0 &&
-      raw.replyToIndex < comments.length
-        ? comments[raw.replyToIndex]
-        : undefined;
+      raw.replyToIndex < comments.length;
+
+    const replyTarget = hasValidBatchTarget ? comments[raw.replyToIndex!] : undefined;
     const replyAuthor = replyTarget
       ? activeChars.find((c) => c.id === replyTarget.authorId)
       : undefined;
-    const replyHandle = raw.replyingToPlayer ? input.player.handle : replyAuthor?.handle;
+    const chainsToPlayer = !replyTarget;
+    const replyHandle = chainsToPlayer ? input.player.handle : replyAuthor?.handle;
+    const replyToCommentId = chainsToPlayer ? input.playerCommentId : replyTarget?.id;
+
     const cleanText = sanitizeAiCommentText(raw.text, replyHandle);
     if (!cleanText) continue;
 
@@ -1520,7 +1642,7 @@ Generate 2-4 active NPC replies reacting directly to ${input.player.name}'s comm
       authorId,
       text: cleanText,
       timestamp: 'Just now',
-      replyToCommentId: replyTarget?.id,
+      replyToCommentId,
       replyToHandle: replyHandle,
       likes: Math.floor(10 + Math.random() * 80),
     });
@@ -1578,6 +1700,7 @@ export async function generateCharacterThought(input: {
 }): Promise<{ thought: string }> {
   const loreRules = buildUniverseLoreRules(input.universeName, input.currentActTitle);
   const friendshipPct = relationshipScoreToPercent(input.character.relationshipScore);
+  const psychBlock = formatCharacterPsychologyBlock(input.character, true);
 
   const schema = {
     type: Type.OBJECT,
@@ -1590,32 +1713,37 @@ export async function generateCharacterThought(input: {
   const actionsBlock =
     input.recentPlayerActions.length > 0
       ? input.recentPlayerActions.slice(0, 8).map((a) => `- ${a}`).join('\n')
-      : '- Just arrived and checking the feed quietly.';
+      : '- No recent public feed posts yet; just observing the timeline.';
 
   const res = await generateJsonWithFallback<{ thought: string }>({
-    systemInstruction: `You write a short, raw, unfiltered inner monologue Thought Bubble for a character in STATUS: PULSE. ${loreRules}
-Write in first person ("I..." or internal fragment), 1-2 crisp sentences max (under 180 characters preferred so it fits cleanly inside a profile thought bubble next to their avatar).
-It MUST sound distinctively like this specific character based on their Bio/Description and Personality, reflect their specific Bond Tag (${input.character.specialDynamic}) and Friendship (${friendshipPct}%), and react directly to what the player (${input.player.name}) has been doing lately.`,
+    systemInstruction: `You write a short, raw, unfiltered inner monologue Thought Bubble for a character in STATUS: PULSE. ${INTERNET_VOICE_RULE}
+${loreRules}
+STRICT KNOWLEDGE ISOLATION RULE (CRITICAL):
+- ${input.character.name} ONLY knows what is explicitly provided below: (1) public feed posts/comments everyone on campus can see, and (2) direct DMs sent specifically between ${input.player.name} and ${input.character.name}.
+- ${input.character.name} MUST NEVER know, guess, or reference any private DM ${input.player.name} sent to another character, any secret anonymous post ${input.player.name} made as Gossip Girl, or any private off-feed scene ${input.character.name} was not told about in posts or their own DMs!
+- Write in first person ("I..." or internal fragment), 1-2 crisp sentences max (under 180 characters preferred so it fits cleanly inside a profile thought bubble next to their avatar).
+- Sound unmistakably like ${input.character.name}'s Private Self (grounded curiosity, dry humor, tension, worry, or intrigue—never hollow flattery), shaped by their Core Values, Flaws/Triggers, What Draws Them To Player, Bond Tag (${input.character.specialDynamic}), and Friendship (${friendshipPct}%).`,
     prompt: `Universe: ${input.universeName} (${input.universeSetting}) | Day ${input.dayNumber}${input.currentActTitle ? ` | ${input.currentActTitle}` : ''}
 Character: ${input.character.name} (${input.character.handle}) | Role: ${input.character.role}
 Character Bio / Description: ${input.character.bio}
 Personality: ${input.character.personality}
+${psychBlock}
 Specific Bond Tag with ${input.player.name}: ${input.character.specialDynamic}
 Unified Friendship Level: ${friendshipPct}%
 
 Player: ${input.player.name} (${input.player.handle}), Rep: ${input.player.reputation}, Followers: ${input.player.followers}
-Recent Player Activity:
+Public Feed Posts & Comments Visible To Everyone:
 ${actionsBlock}
-${input.recentConversationSummary ? `\nLatest Direct Contact / Shared Moments:\n${input.recentConversationSummary}` : ''}
+${input.recentConversationSummary ? `\nDirect DM Thread STRICTLY Between ${input.player.name} and ${input.character.name}:\n${input.recentConversationSummary}` : '\nDirect DM Thread: (No direct DMs exchanged between you two yet.)'}
 
-Write ${input.character.name}'s current inner Thought Bubble reacting to ${input.player.name}.`,
+Write ${input.character.name}'s current inner Thought Bubble based ONLY on the public feed posts/comments and direct DMs with ${input.character.name} above.`,
     schema,
   });
 
   return {
     thought:
       res.thought?.trim() ||
-      `Keeping an eye on ${input.player.name}'s next move today.`,
+      `Keeping an eye on ${input.player.name}'s next post on the feed.`,
   };
 }
 

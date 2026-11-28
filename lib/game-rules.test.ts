@@ -1,10 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  MAX_CHARACTER_RECENT_MEMORY,
+  MAX_NEWS_AUTO_COMMENTS,
+  MAX_STUDENT_AUTO_COMMENTS,
   STANDARD_REPUTATION_TARGET,
   advanceQuestProgress,
+  appendRecentMemory,
   applyRelationshipPercentDelta,
+  buildCommentChainList,
   calculateRealisticFollowerGain,
+  canAddAutonomousComment,
   clampRelationship,
   clampRelationshipPercentDelta,
   clampReputation,
@@ -150,15 +156,37 @@ test('follower gain remains strictly realistic within 85 to 1850', () => {
   assert.equal(highScandalGain, 1850);
 });
 
-test('comment swarm counts scale by follower count, scandal level, and 50%+ school news ratio', () => {
-  assert.equal(getTargetCommentCount(800, false), 5);
-  assert.equal(getTargetCommentCount(10000, false), 6);
-  assert.equal(getTargetCommentCount(40000, false), 8);
-  assert.equal(getTargetCommentCount(120000, false), 10);
-  assert.equal(getTargetCommentCount(12000, true), 8);
-  assert.equal(getTargetCommentCount(90000, true), 12);
-  // 72 students -> school newspaper post triggers >= 38 replies (> 50%)
-  assert.ok(getTargetCommentCount(132000, true, true, 72) >= 36);
+test('comment counts cap at max 6 for student posts and max 26 for news posts (overridable only when player joins)', () => {
+  assert.equal(MAX_STUDENT_AUTO_COMMENTS, 6);
+  assert.equal(MAX_NEWS_AUTO_COMMENTS, 26);
+
+  assert.ok(getTargetCommentCount(800, false) <= MAX_STUDENT_AUTO_COMMENTS);
+  assert.ok(getTargetCommentCount(10000, false) <= MAX_STUDENT_AUTO_COMMENTS);
+  assert.ok(getTargetCommentCount(40000, false) <= MAX_STUDENT_AUTO_COMMENTS);
+  assert.ok(getTargetCommentCount(120000, false) <= MAX_STUDENT_AUTO_COMMENTS);
+  assert.ok(getTargetCommentCount(12000, true) <= MAX_STUDENT_AUTO_COMMENTS);
+  assert.equal(getTargetCommentCount(90000, true), 6);
+  assert.equal(getTargetCommentCount(132000, true, true, 72), 26);
+
+  // Student post: blocks adding a 7th autonomous comment unless player participated
+  const sixNpcComments = Array.from({ length: 6 }, (_, i) => ({ authorId: `npc-${i}` }));
+  assert.equal(canAddAutonomousComment({ comments: sixNpcComments }, false, 'player'), false);
+  assert.equal(
+    canAddAutonomousComment({ comments: [...sixNpcComments, { authorId: 'player' }] }, false, 'player'),
+    true,
+  );
+
+  // News post: blocks adding a 27th autonomous comment unless player participated
+  const twentySixNpcComments = Array.from({ length: 26 }, (_, i) => ({ authorId: `npc-${i}` }));
+  assert.equal(canAddAutonomousComment({ comments: twentySixNpcComments }, true, 'player'), false);
+  assert.equal(
+    canAddAutonomousComment(
+      { comments: [...twentySixNpcComments, { authorId: 'player' }] },
+      true,
+      'player',
+    ),
+    true,
+  );
 });
 
 test('4-quest milestones unlock next act sequentially up to story completion', () => {
@@ -295,11 +323,20 @@ test('Hogwarts platform enforces 70+ students-only cast, includes Gossip Girl (@
   const newsPosts = HP_INITIAL_POSTS.filter((p) =>
     papers.some((paper) => paper.id === p.authorId),
   );
+  const studentPosts = HP_INITIAL_POSTS.filter(
+    (p) => !papers.some((paper) => paper.id === p.authorId),
+  );
   assert.ok(newsPosts.length >= 2);
   for (const np of newsPosts) {
     assert.ok(
-      np.comments.length >= Math.ceil(students.length / 2),
-      `School newspaper post ${np.id} should have at least half the student cast replying (${np.comments.length} < ${Math.ceil(students.length / 2)})`,
+      np.comments.length > 0 && np.comments.length <= MAX_NEWS_AUTO_COMMENTS,
+      `School newspaper post ${np.id} must have 1..${MAX_NEWS_AUTO_COMMENTS} comments (got ${np.comments.length})`,
+    );
+  }
+  for (const sp of studentPosts) {
+    assert.ok(
+      sp.comments.length <= MAX_STUDENT_AUTO_COMMENTS,
+      `Student post ${sp.id} must have at most ${MAX_STUDENT_AUTO_COMMENTS} comments (got ${sp.comments.length})`,
     );
   }
 });
@@ -421,4 +458,63 @@ test('sanitizeAiCommentText rejects bare numbers and @mention + index leaks whil
   );
 });
 
+test('all prebuilt universe characters include populated psychology depth and appendRecentMemory keeps rolling max-5 notes', () => {
+  for (const uni of PREBUILT_UNIVERSES) {
+    for (const c of uni.characters) {
+      assert.ok(
+        Array.isArray(c.coreValues) && c.coreValues.length >= 2,
+        `${uni.id}/${c.name} should have at least 2 coreValues`,
+      );
+      assert.ok(
+        Array.isArray(c.flawsAndTriggers) && c.flawsAndTriggers.length >= 2,
+        `${uni.id}/${c.name} should have at least 2 flawsAndTriggers`,
+      );
+      assert.ok(
+        typeof c.publicMaskVsPrivateSelf === 'string' && c.publicMaskVsPrivateSelf.trim().length > 10,
+        `${uni.id}/${c.name} should have publicMaskVsPrivateSelf`,
+      );
+      assert.ok(
+        typeof c.whatDrawsThemToPlayer === 'string' && c.whatDrawsThemToPlayer.trim().length > 10,
+        `${uni.id}/${c.name} should have whatDrawsThemToPlayer`,
+      );
+      assert.ok(Array.isArray(c.recentMemory), `${uni.id}/${c.name} should initialize recentMemory array`);
+    }
+  }
 
+  let mem: string[] = [];
+  for (let i = 1; i <= 7; i++) {
+    mem = appendRecentMemory(mem, `Day ${i}: Notable interaction #${i}`);
+  }
+  assert.equal(mem.length, MAX_CHARACTER_RECENT_MEMORY);
+  assert.equal(mem[0], 'Day 3: Notable interaction #3');
+  assert.equal(mem[mem.length - 1], 'Day 7: Notable interaction #7');
+
+  // Deduplicates identical consecutive/existing note
+  const deduped = appendRecentMemory(mem, 'Day 7: Notable interaction #7');
+  assert.equal(deduped.length, MAX_CHARACTER_RECENT_MEMORY);
+  assert.equal(deduped[deduped.length - 1], 'Day 7: Notable interaction #7');
+});
+
+test('buildCommentChainList groups replies beneath their parent into multi-level chains with depth cap', () => {
+  const flat = [
+    { id: 'c1', text: 'First top-level comment' },
+    { id: 'c2', text: 'Second top-level comment' },
+    { id: 'p1', text: 'Player replies to c1', replyToCommentId: 'c1', replyToHandle: '@pansy' },
+    { id: 'n1', text: 'NPC replies to player', replyToCommentId: 'p1', replyToHandle: '@blairwaldorf' },
+    { id: 'n2', text: 'Another NPC roasts n1', replyToCommentId: 'n1', replyToHandle: '@draco' },
+    { id: 'n3', text: 'Deep reply capped at depth 3', replyToCommentId: 'n2', replyToHandle: '@ginny' },
+  ];
+
+  const ordered = buildCommentChainList(flat, 3);
+  assert.deepEqual(
+    ordered.map((x) => [x.comment.id, x.depth]),
+    [
+      ['c1', 0],
+      ['p1', 1],
+      ['n1', 2],
+      ['n2', 3],
+      ['n3', 3],
+      ['c2', 0],
+    ],
+  );
+});
