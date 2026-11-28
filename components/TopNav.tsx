@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Bell, BookOpen, Clapperboard, Flame, MessageCircle, Users } from 'lucide-react';
+import { Bell, BookOpen, Clapperboard, Flame, Key, MessageCircle, Users } from 'lucide-react';
 import type { Character } from '@/lib/types';
 import AvatarImage from './AvatarImage';
 
@@ -18,6 +18,7 @@ interface TopNavProps {
   unreadAlertsCount: number;
   activitiesCount: number;
   dayNumber: number;
+  onOpenSettings: () => void;
 }
 
 export default function TopNav({
@@ -31,6 +32,7 @@ export default function TopNav({
   unreadAlertsCount,
   activitiesCount,
   dayNumber,
+  onOpenSettings,
 }: TopNavProps) {
   const navItems: Array<{ id: ActiveTab; label: string; badge?: number }> = [
     { id: 'feed', label: 'Feed' },
@@ -87,7 +89,16 @@ export default function TopNav({
           </nav>
 
           {/* Zone 3: Clickable Player Avatar + Primary Action */}
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              title="API Key Settings"
+              className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#141721] text-[#94A3B8] transition-colors hover:bg-[#1E2235] hover:text-[#F8FAFC]"
+            >
+              <Key className="h-4 w-4" />
+            </button>
+
             <button
               type="button"
               onClick={onOpenPlayerProfile}

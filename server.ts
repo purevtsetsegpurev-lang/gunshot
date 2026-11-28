@@ -11,6 +11,7 @@ import {
   generateDmReply,
   generateNextDayPulse,
   generatePostReactions,
+  setRuntimeApiKey,
 } from './lib/server/ai-engine';
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -28,6 +29,7 @@ async function bootstrap() {
 
   app.post('/api/ai/post-reactions', async (req: Request, res: Response) => {
     try {
+      setRuntimeApiKey(req.headers['x-gemini-api-key'] as string);
       const data = await generatePostReactions(req.body);
       res.json(data);
     } catch (err) {
@@ -38,6 +40,7 @@ async function bootstrap() {
 
   app.post('/api/ai/dm', async (req: Request, res: Response) => {
     try {
+      setRuntimeApiKey(req.headers['x-gemini-api-key'] as string);
       const data = await generateDmReply(req.body);
       res.json(data);
     } catch (err) {
@@ -48,6 +51,7 @@ async function bootstrap() {
 
   app.post('/api/ai/activity', async (req: Request, res: Response) => {
     try {
+      setRuntimeApiKey(req.headers['x-gemini-api-key'] as string);
       const data = await generateActivityScene(req.body);
       res.json(data);
     } catch (err) {
@@ -58,6 +62,7 @@ async function bootstrap() {
 
   app.post('/api/ai/next-day', async (req: Request, res: Response) => {
     try {
+      setRuntimeApiKey(req.headers['x-gemini-api-key'] as string);
       const data = await generateNextDayPulse(req.body);
       res.json(data);
     } catch (err) {
@@ -68,6 +73,7 @@ async function bootstrap() {
 
   app.post('/api/ai/autonomous-pulse', async (req: Request, res: Response) => {
     try {
+      setRuntimeApiKey(req.headers['x-gemini-api-key'] as string);
       const data = await generateAutonomousFeedBurst(req.body);
       res.json(data);
     } catch (err) {
@@ -78,6 +84,7 @@ async function bootstrap() {
 
   app.post('/api/ai/generate-character', async (req: Request, res: Response) => {
     try {
+      setRuntimeApiKey(req.headers['x-gemini-api-key'] as string);
       const data = await generateCustomCharacter(req.body);
       res.json(data);
     } catch (err) {
@@ -88,6 +95,7 @@ async function bootstrap() {
 
   app.post('/api/ai/generate-universe', async (req: Request, res: Response) => {
     try {
+      setRuntimeApiKey(req.headers['x-gemini-api-key'] as string);
       const data = await generateCustomUniverse(req.body);
       res.json(data);
     } catch (err) {

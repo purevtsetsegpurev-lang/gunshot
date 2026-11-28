@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { Sparkles, X } from 'lucide-react';
 import type { DMFrequency, StoryAct, UniverseConfig } from '@/lib/types';
 import { makePortraitSvg } from '@/lib/avatars';
+import { getApiHeaders } from '@/lib/api-client';
 
 interface CreateUniverseModalProps {
   onClose: () => void;
@@ -57,7 +58,7 @@ export default function CreateUniverseModal({
     try {
       const res = await fetch('/api/ai/generate-universe', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getApiHeaders(),
         body: JSON.stringify({ concept: aiConcept.trim() }),
       });
       const data = await res.json();

@@ -13,6 +13,7 @@ import {
   isSafeImageUrl,
 } from '@/lib/game-rules';
 import AvatarImage from './AvatarImage';
+import { getApiHeaders } from '@/lib/api-client';
 
 interface CharacterCreatorModalProps {
   universeName: string;
@@ -55,7 +56,7 @@ export default function CharacterCreatorModal({
     try {
       const res = await fetch('/api/ai/generate-character', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getApiHeaders(),
         body: JSON.stringify({
           universeName,
           universeSetting,

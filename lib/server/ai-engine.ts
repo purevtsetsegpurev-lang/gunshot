@@ -15,11 +15,19 @@ const MODEL_CHAIN = [
   'gemini-4-hydrogen',
 ] as const;
 
+let runtimeApiKey: string | null = null;
+
+export function setRuntimeApiKey(key?: string) {
+  if (key && key.trim().length > 5) {
+    runtimeApiKey = key.trim();
+  }
+}
+
 function getAiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+  const apiKey = runtimeApiKey || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
     throw new Error(
-      'GEMINI_API_KEY is not configured. Add your key in Settings > Secrets.',
+      'GEMINI_API_KEY is not configured. Add your key in Settings > Secrets or paste it in game Settings.',
     );
   }
   return new GoogleGenAI({

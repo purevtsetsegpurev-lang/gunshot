@@ -21,6 +21,8 @@ import type {
   UniverseConfig,
 } from '@/lib/types';
 import { PREBUILT_UNIVERSES, createInitialGameState } from '@/lib/data/universes';
+import { getApiHeaders } from '@/lib/api-client';
+import ApiKeySettingsModal from './ApiKeySettingsModal';
 import {
   advanceQuestProgress,
   calculateRealisticFollowerGain,
@@ -82,6 +84,7 @@ export default function StatusPulseApp() {
   const [createUniverseOpen, setCreateUniverseOpen] = useState(false);
   const [isAdvancingDay, setIsAdvancingDay] = useState(false);
   const [isPulsingLive, setIsPulsingLive] = useState(false);
+  const [showApiKeySettings, setShowApiKeySettings] = useState(false);
   const [toasts, setToasts] = useState<NotificationToast[]>([]);
 
   const pushToast = (
@@ -258,7 +261,7 @@ export default function StatusPulseApp() {
     const currentAct = gameState.acts.find((a) => a.actNumber === gameState.currentActNumber);
     const res = await fetch('/api/ai/post-reactions', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getApiHeaders(),
       body: JSON.stringify({
         universeName: activeUniverse.name,
         universeSetting: activeUniverse.setting,
@@ -422,7 +425,7 @@ export default function StatusPulseApp() {
 
     const res = await fetch('/api/ai/activity', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getApiHeaders(),
       body: JSON.stringify({
         universeName: activeUniverse.name,
         universeSetting: activeUniverse.setting,
@@ -705,7 +708,7 @@ export default function StatusPulseApp() {
     const currentAct = gameState.acts.find((a) => a.actNumber === gameState.currentActNumber);
     const res = await fetch('/api/ai/dm', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getApiHeaders(),
       body: JSON.stringify({
         universeName: activeUniverse.name,
         player: gameState.player,
@@ -783,7 +786,7 @@ export default function StatusPulseApp() {
 
       const res = await fetch('/api/ai/autonomous-pulse', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getApiHeaders(),
         body: JSON.stringify({
           universeName: activeUniverse.name,
           universeSetting: activeUniverse.setting,
@@ -992,7 +995,7 @@ export default function StatusPulseApp() {
     try {
       const res = await fetch('/api/ai/next-day', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getApiHeaders(),
         body: JSON.stringify({
           universeName: activeUniverse.name,
           universeSetting: activeUniverse.setting,
@@ -1349,6 +1352,7 @@ export default function StatusPulseApp() {
         unreadAlertsCount={unreadAlertsCount}
         activitiesCount={gameState.activityHistory.length}
         dayNumber={gameState.dayNumber}
+        onOpenSettings={() => setShowApiKeySettings(true)}
       />
 
       {/* Toast Stack */}
@@ -1721,6 +1725,10 @@ export default function StatusPulseApp() {
           onClose={() => setCharCreatorOpen(false)}
           onCreate={handleAddCharacter}
         />
+      )}
+
+      {showApiKeySettings && (
+        <ApiKeySettingsModal onClose={() => setShowApiKeySettings(false)} />
       )}
     </div>
   );
