@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { RotateCcw, Search, SlidersHorizontal, UserPlus } from 'lucide-react';
+import { ArrowRightLeft, RotateCcw, Search, SlidersHorizontal, UserPlus } from 'lucide-react';
 import type { Character, GameMode } from '@/lib/types';
 import { formatCompactNumber, getDynamicEmoji, getRelationshipTierInfo } from '@/lib/game-rules';
 import AvatarImage from './AvatarImage';
@@ -15,6 +15,8 @@ interface CastManagerProps {
   onOpenNewCharacter: () => void;
   onSwitchGameMode: (mode: GameMode) => void;
   onReturnToStart: () => void;
+  profilesCount?: number;
+  onOpenProfiles?: () => void;
 }
 
 export default function CastManager({
@@ -26,6 +28,8 @@ export default function CastManager({
   onOpenNewCharacter,
   onSwitchGameMode,
   onReturnToStart,
+  profilesCount = 1,
+  onOpenProfiles,
 }: CastManagerProps) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<'all' | 'cast' | 'news' | 'blocked'>('all');
@@ -66,6 +70,16 @@ export default function CastManager({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {onOpenProfiles && (
+              <button
+                type="button"
+                onClick={onOpenProfiles}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-indigo-400/50 bg-indigo-500/15 px-3.5 py-2 text-xs font-bold text-indigo-200 hover:bg-indigo-500/25 tabular-nums"
+              >
+                <ArrowRightLeft className="h-3.5 w-3.5" />
+                <span>Switch Profile ({profilesCount})</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onOpenAccount(player.id)}

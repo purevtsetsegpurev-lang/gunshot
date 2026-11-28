@@ -224,3 +224,22 @@ export interface RelationshipTierInfo {
   pointsToNextTier: number;
   progressPercent: number;
 }
+
+export interface SaveProfile {
+  id: string;
+  name: string;
+  updatedAt: string;
+  gameState: GameState;
+}
+
+export interface DeletedProfileRecord {
+  id: string;
+  deletedAt: string;
+}
+
+export interface ProfileStoreState {
+  activeProfileId: string | null;
+  profiles: SaveProfile[];
+  deletedProfileIds: DeletedProfileRecord[];
+  updatedAt: string;
+}

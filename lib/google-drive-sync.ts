@@ -1,4 +1,11 @@
-import type { Character, GameState, UniverseConfig } from './types';
+import type {
+  Character,
+  DeletedProfileRecord,
+  GameState,
+  ProfileStoreState,
+  SaveProfile,
+  UniverseConfig,
+} from './types';
 import { compressDataUrl } from './image-compression';
 
 export const GOOGLE_DRIVE_SCOPES =
@@ -22,6 +29,9 @@ export interface DriveFileMetadata {
 export interface CloudSavePayload {
   version: number;
   updatedAt: string;
+  activeProfileId?: string | null;
+  profiles?: SaveProfile[];
+  deletedProfileIds?: DeletedProfileRecord[];
   gameState: GameState | null;
   customUniverses: UniverseConfig[];
 }
@@ -155,23 +165,66 @@ export function parseCloudSaveDocument(raw: unknown): CloudSavePayload | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Record<string, unknown>;
 
-  // Direct CloudSavePayload envelope
-  if ('gameState' in obj || 'customUniverses' in obj) {
-    const gameState =
+  // CloudSavePayload envelope (v1 or v2 multi-profile)
+  if ('gameState' in obj || 'customUniverses' in obj || 'profiles' in obj) {
+    const rawGameState =
       obj.gameState && typeof obj.gameState === 'object'
         ? (obj.gameState as GameState)
         : null;
     const customUniverses = Array.isArray(obj.customUniverses)
       ? (obj.customUniverses as UniverseConfig[])
       : [];
+    const deletedProfileIds = Array.isArray(obj.deletedProfileIds)
+      ? (obj.deletedProfileIds as DeletedProfileRecord[]).filter(
+          (d) => d && typeof d.id === 'string' && typeof d.deletedAt === 'string',
+        )
+      : [];
+
+    let profiles: SaveProfile[] = [];
+    if (Array.isArray(obj.profiles)) {
+      profiles = (obj.profiles as SaveProfile[]).filter(
+        (p) => p && typeof p.id === 'string' && p.gameState && p.gameState.player,
+      );
+    } else if (rawGameState && rawGameState.player) {
+      profiles = [
+        {
+          id:
+            typeof obj.activeProfileId === 'string' && obj.activeProfileId
+              ? obj.activeProfileId
+              : 'default-profile',
+          name: rawGameState.player.name || 'Main Profile',
+          updatedAt:
+            typeof obj.updatedAt === 'string'
+              ? obj.updatedAt
+              : rawGameState.updatedAt || new Date(0).toISOString(),
+          gameState: rawGameState,
+        },
+      ];
+    }
+
+    const activeProfileId =
+      typeof obj.activeProfileId === 'string' && profiles.some((p) => p.id === obj.activeProfileId)
+        ? obj.activeProfileId
+        : profiles[0]?.id ?? null;
+
+    const activeGameState =
+      rawGameState ??
+      profiles.find((p) => p.id === activeProfileId)?.gameState ??
+      profiles[0]?.gameState ??
+      null;
+
     const updatedAt =
       typeof obj.updatedAt === 'string'
         ? obj.updatedAt
-        : gameState?.updatedAt || new Date(0).toISOString();
+        : activeGameState?.updatedAt || profiles[0]?.updatedAt || new Date(0).toISOString();
+
     return {
-      version: typeof obj.version === 'number' ? obj.version : 1,
+      version: typeof obj.version === 'number' ? obj.version : profiles.length > 0 ? 2 : 1,
       updatedAt,
-      gameState,
+      activeProfileId,
+      profiles,
+      deletedProfileIds,
+      gameState: activeGameState,
       customUniverses,
     };
   }
@@ -179,9 +232,20 @@ export function parseCloudSaveDocument(raw: unknown): CloudSavePayload | null {
   // Fallback if raw GameState JSON was saved directly
   if ('player' in obj && 'characters' in obj) {
     const gs = obj as unknown as GameState;
+    const ts = gs.updatedAt || new Date(0).toISOString();
     return {
       version: 1,
-      updatedAt: gs.updatedAt || new Date(0).toISOString(),
+      updatedAt: ts,
+      activeProfileId: 'default-profile',
+      profiles: [
+        {
+          id: 'default-profile',
+          name: gs.player?.name || 'Main Profile',
+          updatedAt: ts,
+          gameState: gs,
+        },
+      ],
+      deletedProfileIds: [],
       gameState: gs,
       customUniverses: [],
     };
@@ -266,6 +330,242 @@ export function mergeCustomUniverses(
   return Array.from(map.values());
 }
 
+export function createProfileRecord(
+  gameState: GameState,
+  customName?: string,
+  id?: string,
+): SaveProfile {
+  const updatedAt = gameState.updatedAt || new Date().toISOString();
+  const profileId =
+    id || `profile-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const resolvedName = (customName ?? gameState.player.name ?? '').trim() || 'Player Profile';
+  return {
+    id: profileId,
+    name: resolvedName,
+    updatedAt,
+    gameState,
+  };
+}
+
+export function upsertProfileInList(
+  profiles: SaveProfile[],
+  profile: SaveProfile,
+): SaveProfile[] {
+  const idx = profiles.findIndex((p) => p.id === profile.id);
+  const next =
+    idx >= 0
+      ? profiles.map((p, i) => (i === idx ? profile : p))
+      : [profile, ...profiles];
+  return [...next].sort((a, b) => getTimestampMs(b.updatedAt) - getTimestampMs(a.updatedAt));
+}
+
+export function renameProfileInStore(
+  store: ProfileStoreState,
+  profileId: string,
+  newName: string,
+  nowIso = new Date().toISOString(),
+): ProfileStoreState {
+  const trimmed = newName.trim();
+  if (!trimmed) return store;
+  const profiles = store.profiles.map((p) =>
+    p.id === profileId
+      ? {
+          ...p,
+          name: trimmed,
+          updatedAt: nowIso,
+        }
+      : p,
+  );
+  return {
+    ...store,
+    profiles,
+    updatedAt: nowIso,
+  };
+}
+
+export function switchProfileInStore(
+  store: ProfileStoreState,
+  profileId: string,
+  nowIso = new Date().toISOString(),
+): ProfileStoreState {
+  if (!store.profiles.some((p) => p.id === profileId)) {
+    return store;
+  }
+  return {
+    ...store,
+    activeProfileId: profileId,
+    updatedAt: nowIso,
+  };
+}
+
+export function deleteProfileFromStore(
+  store: ProfileStoreState,
+  profileId: string,
+  nowIso = new Date().toISOString(),
+): ProfileStoreState {
+  const remaining = store.profiles.filter((p) => p.id !== profileId);
+  const deletedMap = new Map<string, string>();
+  for (const d of store.deletedProfileIds) {
+    deletedMap.set(d.id, d.deletedAt);
+  }
+  deletedMap.set(profileId, nowIso);
+
+  const nextActive =
+    store.activeProfileId === profileId
+      ? remaining[0]?.id ?? null
+      : store.activeProfileId;
+
+  return {
+    activeProfileId: nextActive,
+    profiles: remaining,
+    deletedProfileIds: Array.from(deletedMap.entries()).map(([id, deletedAt]) => ({
+      id,
+      deletedAt,
+    })),
+    updatedAt: nowIso,
+  };
+}
+
+export function mergeCloudAndLocalProfiles(
+  local: ProfileStoreState,
+  cloud: CloudSavePayload,
+  cloudModifiedTime?: string | null,
+): {
+  merged: ProfileStoreState;
+  customUniverses: UniverseConfig[];
+  shouldPushToCloud: boolean;
+  switchedFromCloud: boolean;
+} {
+  const deletedMap = new Map<string, string>();
+  for (const d of local.deletedProfileIds ?? []) {
+    if (d?.id) deletedMap.set(d.id, d.deletedAt);
+  }
+  for (const d of cloud.deletedProfileIds ?? []) {
+    if (!d?.id) continue;
+    const prev = deletedMap.get(d.id);
+    if (!prev || getTimestampMs(d.deletedAt) > getTimestampMs(prev)) {
+      deletedMap.set(d.id, d.deletedAt);
+    }
+  }
+
+  const cloudProfiles: SaveProfile[] =
+    cloud.profiles && cloud.profiles.length > 0
+      ? cloud.profiles
+      : cloud.gameState
+        ? [
+            {
+              id: cloud.activeProfileId || 'default-profile',
+              name: cloud.gameState.player?.name || 'Main Profile',
+              updatedAt: cloud.updatedAt || cloud.gameState.updatedAt || new Date(0).toISOString(),
+              gameState: cloud.gameState,
+            },
+          ]
+        : [];
+
+  const mergedMap = new Map<string, SaveProfile>();
+  for (const lp of local.profiles) {
+    const deletedAt = deletedMap.get(lp.id);
+    if (deletedAt && getTimestampMs(deletedAt) > getTimestampMs(lp.updatedAt)) {
+      continue;
+    }
+    mergedMap.set(lp.id, lp);
+  }
+
+  let cloudWonAnyProfile = false;
+  let localWonAnyProfile = false;
+
+  for (const cp of cloudProfiles) {
+    const deletedAt = deletedMap.get(cp.id);
+    if (deletedAt && getTimestampMs(deletedAt) > getTimestampMs(cp.updatedAt)) {
+      localWonAnyProfile = true;
+      continue;
+    }
+    const existingLocal = mergedMap.get(cp.id);
+    if (!existingLocal) {
+      mergedMap.set(cp.id, cp);
+      cloudWonAnyProfile = true;
+    } else {
+      const cloudMs = getTimestampMs(cp.updatedAt);
+      const localMs = getTimestampMs(existingLocal.updatedAt);
+      if (cloudMs - localMs > 1000) {
+        mergedMap.set(cp.id, cp);
+        cloudWonAnyProfile = true;
+      } else if (localMs - cloudMs > 1000) {
+        localWonAnyProfile = true;
+      }
+    }
+  }
+
+  for (const lp of mergedMap.values()) {
+    if (!cloudProfiles.some((cp) => cp.id === lp.id)) {
+      localWonAnyProfile = true;
+    }
+  }
+
+  const mergedProfiles = Array.from(mergedMap.values()).sort(
+    (a, b) => getTimestampMs(b.updatedAt) - getTimestampMs(a.updatedAt),
+  );
+
+  const cloudOverallMs = Math.max(
+    getTimestampMs(cloud.updatedAt),
+    getTimestampMs(cloudModifiedTime ?? undefined),
+  );
+  const localOverallMs = getTimestampMs(local.updatedAt);
+  const cloudStoreNewer = cloudOverallMs - localOverallMs > 1000;
+  const localStoreNewer = localOverallMs - cloudOverallMs > 1000;
+
+  let activeProfileId: string | null = null;
+  if (local.profiles.length === 0 && cloudProfiles.length > 0) {
+    activeProfileId =
+      cloud.activeProfileId && mergedMap.has(cloud.activeProfileId)
+        ? cloud.activeProfileId
+        : mergedProfiles[0]?.id ?? null;
+  } else if (cloudStoreNewer && cloud.activeProfileId && mergedMap.has(cloud.activeProfileId)) {
+    activeProfileId = cloud.activeProfileId;
+  } else if (local.activeProfileId && mergedMap.has(local.activeProfileId)) {
+    activeProfileId = local.activeProfileId;
+  } else if (cloud.activeProfileId && mergedMap.has(cloud.activeProfileId)) {
+    activeProfileId = cloud.activeProfileId;
+  } else {
+    activeProfileId = mergedProfiles[0]?.id ?? null;
+  }
+
+  const newestMs = Math.max(
+    localOverallMs,
+    cloudOverallMs,
+    ...mergedProfiles.map((p) => getTimestampMs(p.updatedAt)),
+    ...Array.from(deletedMap.values()).map((d) => getTimestampMs(d)),
+  );
+  const newestIso = newestMs > 0 ? new Date(newestMs).toISOString() : new Date().toISOString();
+
+  const mergedCustom = mergeCustomUniverses([], cloud.customUniverses ?? []);
+  const activeChangedToCloud =
+    Boolean(activeProfileId) &&
+    activeProfileId !== local.activeProfileId &&
+    (local.profiles.length === 0 || cloudStoreNewer);
+
+  const shouldPushToCloud =
+    localWonAnyProfile ||
+    (cloud.version ?? 1) < 2 ||
+    (localStoreNewer && activeProfileId !== cloud.activeProfileId) ||
+    mergedProfiles.length > cloudProfiles.length;
+
+  return {
+    merged: {
+      activeProfileId,
+      profiles: mergedProfiles,
+      deletedProfileIds: Array.from(deletedMap.entries()).map(([id, deletedAt]) => ({
+        id,
+        deletedAt,
+      })),
+      updatedAt: newestIso,
+    },
+    customUniverses: mergedCustom,
+    shouldPushToCloud,
+    switchedFromCloud: cloudWonAnyProfile || activeChangedToCloud,
+  };
+}
+
 async function compactCharacterImages(char: Character): Promise<Character> {
   const avatar = await compressDataUrl(char.avatar, {
     maxWidth: 256,
@@ -293,16 +593,7 @@ async function compactCharacterImages(char: Character): Promise<Character> {
   };
 }
 
-/**
- * Ensures any base64 images inside the save payload obey lightweight caps:
- * max 256px for avatars and max 800px JPEG for posts/stories/gallery photos.
- */
-export async function compactSavePayloadImages(
-  payload: CloudSavePayload,
-): Promise<CloudSavePayload> {
-  if (!payload.gameState) return payload;
-  const gs = payload.gameState;
-
+async function compactGameStateImages(gs: GameState): Promise<GameState> {
   const [player, characters, posts, stories] = await Promise.all([
     compactCharacterImages(gs.player),
     Promise.all(gs.characters.map((c) => compactCharacterImages(c))),
@@ -335,14 +626,45 @@ export async function compactSavePayloadImages(
   ]);
 
   return {
+    ...gs,
+    player,
+    characters,
+    posts,
+    stories,
+  };
+}
+
+/**
+ * Ensures any base64 images inside the save payload obey lightweight caps:
+ * max 256px for avatars and max 800px JPEG for posts/stories/gallery photos.
+ */
+export async function compactSavePayloadImages(
+  payload: CloudSavePayload,
+): Promise<CloudSavePayload> {
+  const compactedProfiles = payload.profiles
+    ? await Promise.all(
+        payload.profiles.map(async (profile) => ({
+          ...profile,
+          gameState: await compactGameStateImages(profile.gameState),
+        })),
+      )
+    : undefined;
+
+  const activeFromProfiles =
+    compactedProfiles?.find((p) => p.id === payload.activeProfileId)?.gameState ??
+    compactedProfiles?.[0]?.gameState ??
+    null;
+
+  const gameState = payload.gameState
+    ? activeFromProfiles && payload.activeProfileId
+      ? activeFromProfiles
+      : await compactGameStateImages(payload.gameState)
+    : activeFromProfiles;
+
+  return {
     ...payload,
-    gameState: {
-      ...gs,
-      player,
-      characters,
-      posts,
-      stories,
-    },
+    gameState,
+    ...(compactedProfiles ? { profiles: compactedProfiles } : {}),
   };
 }
 

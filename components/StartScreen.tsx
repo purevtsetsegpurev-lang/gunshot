@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import {
   ArrowRight,
+  ArrowRightLeft,
   Camera,
   CheckCircle2,
   Cloud,
@@ -31,8 +32,11 @@ interface StartScreenProps {
     playerHandle: string;
     playerBio: string;
     playerAvatar: string;
+    profileName?: string;
   }) => void;
   onOpenCreateUniverse: () => void;
+  profilesCount?: number;
+  onOpenProfiles?: () => void;
   googleClientId?: string;
   googleUser?: GoogleUserProfile | null;
   driveSyncStatus?: DriveSyncStatus;
@@ -48,6 +52,8 @@ export default function StartScreen({
   onContinueSaved,
   onStartNewGame,
   onOpenCreateUniverse,
+  profilesCount = 0,
+  onOpenProfiles,
   googleClientId = '',
   googleUser = null,
   driveSyncStatus = 'idle',
@@ -63,6 +69,7 @@ export default function StartScreen({
     universes.find((u) => u.id === selectedUniverseId) ?? universes[0];
 
   const [gameMode, setGameMode] = useState<GameMode>('goal');
+  const [profileName, setProfileName] = useState('');
   const [playerName, setPlayerName] = useState(selectedUniverse.defaultPlayerName);
   const [playerHandle, setPlayerHandle] = useState(selectedUniverse.defaultPlayerHandle);
   const [playerBio, setPlayerBio] = useState(selectedUniverse.defaultPlayerBio);
@@ -96,13 +103,15 @@ export default function StartScreen({
 
   const handleLaunch = (e: React.FormEvent) => {
     e.preventDefault();
+    const resolvedName = playerName.trim() || selectedUniverse.defaultPlayerName;
     onStartNewGame({
       universe: selectedUniverse,
       gameMode,
-      playerName: playerName.trim() || selectedUniverse.defaultPlayerName,
+      playerName: resolvedName,
       playerHandle: playerHandle.trim() || selectedUniverse.defaultPlayerHandle,
       playerBio: playerBio.trim() || selectedUniverse.defaultPlayerBio,
       playerAvatar,
+      profileName: profileName.trim() || resolvedName,
     });
   };
 
@@ -140,6 +149,16 @@ export default function StartScreen({
                   {driveSyncStatus === 'syncing' ? 'Syncing...' : 'Drive Synced'}
                 </span>
               </div>
+            )}
+            {profilesCount > 0 && onOpenProfiles && (
+              <button
+                type="button"
+                onClick={onOpenProfiles}
+                className="inline-flex min-h-[38px] sm:min-h-[40px] items-center gap-1.5 rounded-xl border border-[#2A2E3F] bg-[#12141C] px-3 py-2 text-xs font-semibold text-[#F8FAFC] hover:border-indigo-400/70 whitespace-nowrap shrink-0 tabular-nums"
+              >
+                <ArrowRightLeft className="h-3.5 w-3.5 text-indigo-400" />
+                <span>Profiles ({profilesCount})</span>
+              </button>
             )}
             {savedRun ? (
               <button
@@ -206,9 +225,19 @@ export default function StartScreen({
                       : 'bg-white text-zinc-950 hover:bg-zinc-200'
                   }`}
                 >
-                  <span>Start New Game</span>
+                  <span>{savedRun ? 'New Profile' : 'Start New Game'}</span>
                   <ArrowRight className="h-4 w-4" />
                 </a>
+                {profilesCount > 0 && onOpenProfiles && (
+                  <button
+                    type="button"
+                    onClick={onOpenProfiles}
+                    className="inline-flex min-h-[46px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl border border-indigo-400/40 bg-indigo-500/15 px-4 py-3 text-sm font-bold text-indigo-200 hover:bg-indigo-500/25 tabular-nums"
+                  >
+                    <ArrowRightLeft className="h-4 w-4" />
+                    <span>Switch Profile ({profilesCount})</span>
+                  </button>
+                )}
               </div>
 
               {/* Google Cloud Sync & Play Offline / Local Save Bar */}
@@ -475,6 +504,19 @@ export default function StartScreen({
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
+                  <label htmlFor="start-profile-name" className="mb-1 block text-xs font-semibold text-[#CBD5E1]">
+                    Save Profile Name (Optional)
+                  </label>
+                  <input
+                    id="start-profile-name"
+                    type="text"
+                    value={profileName}
+                    onChange={(e) => setProfileName(e.target.value)}
+                    placeholder={`e.g. ${playerName || selectedUniverse.defaultPlayerName} (${selectedUniverse.name.split(' ')[0]})`}
+                    className="w-full rounded-xl border border-[#2A2E3F] bg-[#0D0F15] px-3.5 py-2.5 text-sm text-[#F8FAFC] placeholder:text-[#64748B] focus:border-indigo-400 focus:outline-none"
+                  />
+                </div>
+                <div>
                   <label htmlFor="start-name" className="mb-1 block text-xs font-semibold text-[#CBD5E1]">
                     Character Name
                   </label>
@@ -486,18 +528,19 @@ export default function StartScreen({
                     className="w-full rounded-xl border border-[#2A2E3F] bg-[#0D0F15] px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:border-indigo-400 focus:outline-none"
                   />
                 </div>
-                <div>
-                  <label htmlFor="start-handle" className="mb-1 block text-xs font-semibold text-[#CBD5E1]">
-                    Social Handle
-                  </label>
-                  <input
-                    id="start-handle"
-                    type="text"
-                    value={playerHandle}
-                    onChange={(e) => setPlayerHandle(e.target.value)}
-                    className="w-full rounded-xl border border-[#2A2E3F] bg-[#0D0F15] px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:border-indigo-400 focus:outline-none"
-                  />
-                </div>
+              </div>
+
+              <div>
+                <label htmlFor="start-handle" className="mb-1 block text-xs font-semibold text-[#CBD5E1]">
+                  Social Handle
+                </label>
+                <input
+                  id="start-handle"
+                  type="text"
+                  value={playerHandle}
+                  onChange={(e) => setPlayerHandle(e.target.value)}
+                  className="w-full rounded-xl border border-[#2A2E3F] bg-[#0D0F15] px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:border-indigo-400 focus:outline-none"
+                />
               </div>
 
               <div>
@@ -513,7 +556,12 @@ export default function StartScreen({
                 />
               </div>
 
-              <div className="flex justify-end pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <p className="text-[11px] text-[#94A3B8]">
+                  {profilesCount > 0
+                    ? `Creates a new save profile alongside your ${profilesCount} existing ${profilesCount === 1 ? 'profile' : 'profiles'}.`
+                    : 'Your run saves locally and syncs to Google Drive when signed in.'}
+                </p>
                 <button
                   type="submit"
                   className="inline-flex min-h-[46px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-white px-6 py-3 text-sm font-bold text-zinc-950 hover:bg-zinc-200"

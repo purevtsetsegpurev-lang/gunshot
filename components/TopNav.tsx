@@ -3,6 +3,7 @@
 import React from 'react';
 import {
   AlertTriangle,
+  ArrowRightLeft,
   Bell,
   BookOpen,
   CheckCircle2,
@@ -33,6 +34,8 @@ interface TopNavProps {
   activitiesCount: number;
   dayNumber: number;
   onOpenSettings: () => void;
+  profilesCount?: number;
+  onOpenProfiles?: () => void;
   googleUser?: GoogleUserProfile | null;
   googleClientId?: string;
   driveSyncStatus?: DriveSyncStatus;
@@ -53,6 +56,8 @@ export default function TopNav({
   activitiesCount,
   dayNumber,
   onOpenSettings,
+  profilesCount = 1,
+  onOpenProfiles,
   googleUser = null,
   googleClientId = '',
   driveSyncStatus = 'idle',
@@ -72,12 +77,12 @@ export default function TopNav({
   return (
     <>
       <header className="sticky top-0 z-30 border-b border-[#232634] bg-[#09090B]/95 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 sm:gap-3 px-3 sm:px-6">
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-1 sm:gap-3 px-2 sm:px-6">
           {/* Zone 1: Brand Wordmark */}
           <button
             type="button"
             onClick={() => onSelectTab('feed')}
-            className="text-left text-sm sm:text-lg font-bold tracking-tight text-[#F8FAFC] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400"
+            className="text-left text-[12px] sm:text-lg font-bold tracking-tight text-[#F8FAFC] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400"
           >
             STATUS: PULSE
           </button>
@@ -114,23 +119,23 @@ export default function TopNav({
             })}
           </nav>
 
-          {/* Zone 3: Settings, Google Cloud Sync Badge, Player Profile, Next Day */}
+          {/* Zone 3: Settings, Google Cloud Sync Badge, Profiles Switcher, Player Profile, Next Day */}
           <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={onOpenSettings}
               aria-label="API Key Settings"
               title="API Key Settings"
-              className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#141721] text-[#94A3B8] transition-colors hover:bg-[#1E2235] hover:text-[#F8FAFC] shrink-0"
+              className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl bg-[#141721] text-[#94A3B8] transition-colors hover:bg-[#1E2235] hover:text-[#F8FAFC] shrink-0"
             >
-              <Key className="h-4 w-4" />
+              <Key className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             </button>
 
             {googleUser ? (
               <div className="flex items-center gap-0.5 sm:gap-1 rounded-xl border border-[#232634] bg-[#12141C] p-0.5 sm:p-1 whitespace-nowrap shrink-0">
                 <div
                   title={`${googleUser.name} (${googleUser.email})`}
-                  className="flex items-center gap-1.5 px-1 sm:px-1.5"
+                  className="flex items-center gap-1 sm:gap-1.5 px-1 sm:px-1.5"
                 >
                   <AvatarImage
                     src={googleUser.picture || ''}
@@ -141,28 +146,29 @@ export default function TopNav({
                     <button
                       type="button"
                       onClick={onReconnectDrive}
-                      className="inline-flex items-center gap-1 rounded-lg bg-amber-500/15 px-1.5 sm:px-2 py-0.5 text-[11px] font-bold text-amber-300 hover:bg-amber-500/25"
+                      aria-label="Reconnect Google Drive"
+                      title="Session expired — click to reconnect Google Drive"
+                      className="inline-flex h-6 sm:h-auto items-center gap-1 rounded-lg bg-amber-500/15 px-1.5 sm:px-2 py-0.5 text-[11px] font-bold text-amber-300 hover:bg-amber-500/25"
                     >
-                      <AlertTriangle className="h-3 w-3" />
+                      <AlertTriangle className="h-3 w-3 shrink-0" />
                       <span className="hidden sm:inline">Reconnect Google Drive</span>
-                      <span className="sm:hidden">Reconnect</span>
                     </button>
                   ) : (
-                    <span className="hidden md:inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-300">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-300">
                       {driveSyncStatus === 'syncing' ? (
                         <>
                           <RefreshCw className="h-3 w-3 animate-spin text-indigo-400" />
-                          <span className="text-indigo-300">Syncing...</span>
+                          <span className="hidden md:inline text-indigo-300">Syncing...</span>
                         </>
                       ) : driveSyncStatus === 'error' ? (
                         <>
                           <AlertTriangle className="h-3 w-3 text-rose-400" />
-                          <span className="text-rose-300">Sync Error</span>
+                          <span className="hidden md:inline text-rose-300">Sync Error</span>
                         </>
                       ) : (
                         <>
                           <CheckCircle2 className="h-3 w-3 text-emerald-400" />
-                          <span>Drive Synced</span>
+                          <span className="hidden md:inline">Drive Synced</span>
                         </>
                       )}
                     </span>
@@ -176,7 +182,7 @@ export default function TopNav({
                     disabled={driveSyncStatus === 'syncing'}
                     aria-label="Sync Now"
                     title="Sync Now"
-                    className="inline-flex h-7 items-center gap-1 rounded-lg bg-[#1A1E2D] px-1.5 sm:px-2 text-[11px] font-semibold text-[#CBD5E1] transition-colors hover:bg-[#242A3E] hover:text-white disabled:opacity-50"
+                    className="hidden sm:inline-flex h-7 items-center gap-1 rounded-lg bg-[#1A1E2D] px-2 text-[11px] font-semibold text-[#CBD5E1] transition-colors hover:bg-[#242A3E] hover:text-white disabled:opacity-50"
                   >
                     <RefreshCw
                       className={`h-3 w-3 ${driveSyncStatus === 'syncing' ? 'animate-spin' : ''}`}
@@ -191,7 +197,7 @@ export default function TopNav({
                     onClick={onSignOutGoogle}
                     aria-label="Sign Out"
                     title="Sign Out of Google Drive"
-                    className="inline-flex h-7 items-center gap-1 rounded-lg px-1.5 sm:px-2 text-[11px] font-semibold text-[#94A3B8] transition-colors hover:bg-[#1E2235] hover:text-rose-300"
+                    className="hidden sm:inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold text-[#94A3B8] transition-colors hover:bg-[#1E2235] hover:text-rose-300"
                   >
                     <LogOut className="h-3 w-3" />
                     <span className="hidden xl:inline">Sign Out</span>
@@ -206,7 +212,7 @@ export default function TopNav({
                   onClick={onReconnectDrive}
                   aria-label="Sign in with Google Cloud Sync"
                   title="Sign in with Google (Cloud Sync)"
-                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#232634] bg-[#12141C] px-2 sm:px-2.5 text-[11px] font-semibold text-[#CBD5E1] transition-colors hover:border-indigo-400/60 hover:text-white whitespace-nowrap shrink-0"
+                  className="inline-flex h-8 sm:h-9 items-center gap-1.5 rounded-xl border border-[#232634] bg-[#12141C] px-2 sm:px-2.5 text-[11px] font-semibold text-[#CBD5E1] transition-colors hover:border-indigo-400/60 hover:text-white whitespace-nowrap shrink-0"
                 >
                   <Cloud className="h-3.5 w-3.5 text-indigo-400" />
                   <span className="hidden md:inline">Cloud Sync</span>
@@ -214,17 +220,31 @@ export default function TopNav({
               )
             )}
 
+            {onOpenProfiles && (
+              <button
+                type="button"
+                onClick={onOpenProfiles}
+                aria-label={`Switch save profile (${profilesCount})`}
+                title="Switch or manage saved profiles"
+                className="inline-flex h-8 sm:h-9 items-center gap-1 sm:gap-1.5 rounded-xl border border-[#232634] bg-[#141721] px-1.5 sm:px-2.5 text-[11px] font-semibold text-[#CBD5E1] transition-colors hover:border-indigo-400/60 hover:text-white whitespace-nowrap shrink-0"
+              >
+                <ArrowRightLeft className="h-3.5 w-3.5 text-indigo-400" />
+                <span className="md:hidden text-[10px] font-bold tabular-nums">{profilesCount}</span>
+                <span className="hidden md:inline tabular-nums">Profiles ({profilesCount})</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onOpenPlayerProfile}
               aria-label={`Open ${player.name} account profile`}
               title="Your Account Page"
-              className="flex min-h-[38px] items-center gap-2 rounded-xl px-1 sm:px-2 py-1 text-left transition-colors hover:bg-[#181B26] whitespace-nowrap shrink-0"
+              className="flex min-h-[34px] sm:min-h-[38px] items-center gap-2 rounded-xl px-0.5 sm:px-2 py-0.5 sm:py-1 text-left transition-colors hover:bg-[#181B26] whitespace-nowrap shrink-0"
             >
               <AvatarImage
                 src={player.avatar}
                 name={player.name}
-                sizeClass="h-8 w-8 ring-1 ring-[#2E3348]"
+                sizeClass="h-7 w-7 sm:h-8 sm:w-8 ring-1 ring-[#2E3348]"
               />
               <span className="hidden sm:inline text-sm font-semibold text-[#F8FAFC] max-w-[110px] truncate">
                 {player.name}
@@ -235,7 +255,7 @@ export default function TopNav({
               type="button"
               onClick={onNextDay}
               disabled={isAdvancingDay}
-              className="inline-flex min-h-[38px] sm:min-h-[40px] items-center gap-1.5 rounded-xl bg-white px-2.5 sm:px-4 py-2 text-xs font-bold text-zinc-950 transition-colors hover:bg-zinc-200 disabled:opacity-50 whitespace-nowrap shrink-0 tabular-nums"
+              className="inline-flex min-h-[34px] sm:min-h-[40px] items-center gap-1.5 rounded-xl bg-white px-2.5 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs font-bold text-zinc-950 transition-colors hover:bg-zinc-200 disabled:opacity-50 whitespace-nowrap shrink-0 tabular-nums"
             >
               <span className="sm:hidden">
                 {isAdvancingDay ? '...' : `Next (${dayNumber + 1})`}

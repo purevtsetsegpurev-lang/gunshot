@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import {
+  ArrowRightLeft,
   Ban,
   Camera,
   ChevronLeft,
@@ -54,6 +55,7 @@ interface AccountModalProps {
   onStartDm: (characterId: string) => void;
   onToggleBlock?: (characterId: string) => void;
   onDeleteCharacter?: (characterId: string) => void;
+  onOpenProfiles?: () => void;
 }
 
 export default function AccountModal({
@@ -65,6 +67,7 @@ export default function AccountModal({
   onStartDm,
   onToggleBlock,
   onDeleteCharacter,
+  onOpenProfiles,
 }: AccountModalProps) {
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -291,6 +294,19 @@ export default function AccountModal({
             </div>
 
             <div className="flex flex-wrap gap-2 shrink-0">
+              {isPlayer && onOpenProfiles && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenProfiles();
+                  }}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-indigo-400/50 bg-indigo-500/15 px-3.5 py-2 text-xs font-bold text-indigo-200 hover:bg-indigo-500/25"
+                >
+                  <ArrowRightLeft className="h-3.5 w-3.5" />
+                  <span>Switch Profile</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {

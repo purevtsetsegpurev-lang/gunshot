@@ -216,3 +216,109 @@ test('GoogleDriveSync calls Drive REST v3 endpoints and throws DriveTokenExpired
   assert.ok(calls.some((c) => c.method === 'PATCH' && c.url.includes('uploadType=multipart')));
   assert.ok(calls.some((c) => c.method === 'POST' && c.url.includes('uploadType=multipart')));
 });
+
+test('parseCloudSaveDocument normalizes legacy v1 save into multi-profile array and parses v2 saves', () => {
+  const gs1 = makeMinimalGameState('2026-11-28T06:00:00.000Z');
+  const gs2 = makeMinimalGameState('2026-11-28T07:00:00.000Z');
+  gs2.player.name = 'Marcus Sterling';
+
+  const fromV1 = parseCloudSaveDocument({
+    version: 1,
+    updatedAt: gs1.updatedAt,
+    gameState: gs1,
+    customUniverses: [],
+  });
+  assert.equal(fromV1?.profiles?.length, 1);
+  assert.equal(fromV1?.activeProfileId, 'default-profile');
+  assert.equal(fromV1?.profiles?.[0]?.name, 'Elena Vance');
+
+  const fromV2 = parseCloudSaveDocument({
+    version: 2,
+    updatedAt: '2026-11-28T07:00:00.000Z',
+    activeProfileId: 'p2',
+    profiles: [
+      { id: 'p1', name: 'Elena Main', updatedAt: gs1.updatedAt, gameState: gs1 },
+      { id: 'p2', name: 'Marcus Run', updatedAt: gs2.updatedAt, gameState: gs2 },
+    ],
+    customUniverses: [],
+  });
+  assert.equal(fromV2?.profiles?.length, 2);
+  assert.equal(fromV2?.activeProfileId, 'p2');
+  assert.equal(fromV2?.gameState?.player.name, 'Marcus Sterling');
+});
+
+test('mergeCloudAndLocalProfiles merges multiple profiles across devices and honors deletions', async () => {
+  const {
+    createProfileRecord,
+    deleteProfileFromStore,
+    mergeCloudAndLocalProfiles,
+    renameProfileInStore,
+    switchProfileInStore,
+    upsertProfileInList,
+  } = await import('./google-drive-sync');
+
+  const gsA = makeMinimalGameState('2026-11-28T06:00:00.000Z');
+  gsA.player.name = 'Elena Vance';
+  const profileA = createProfileRecord(gsA, 'Elena Main', 'prof-a');
+
+  const gsB = makeMinimalGameState('2026-11-28T07:00:00.000Z');
+  gsB.player.name = 'Marcus Sterling';
+  const profileB = createProfileRecord(gsB, 'Marcus Run', 'prof-b');
+
+  // Local device has Profile A (older) and Profile C (new local profile)
+  const gsC = makeMinimalGameState('2026-11-28T08:00:00.000Z');
+  gsC.player.name = 'Lyra Black';
+  const profileC = createProfileRecord(gsC, 'Lyra Run', 'prof-c');
+
+  const localStore = {
+    activeProfileId: 'prof-c',
+    profiles: upsertProfileInList([profileA], profileC),
+    deletedProfileIds: [],
+    updatedAt: '2026-11-28T08:00:00.000Z',
+  };
+
+  // Cloud has newer Profile A and Profile B
+  const gsANewer = makeMinimalGameState('2026-11-28T07:30:00.000Z');
+  gsANewer.player.name = 'Elena Vance';
+  gsANewer.dayNumber = 9;
+  const cloudProfileA = createProfileRecord(gsANewer, 'Elena Main', 'prof-a');
+
+  const res = mergeCloudAndLocalProfiles(localStore, {
+    version: 2,
+    updatedAt: '2026-11-28T07:30:00.000Z',
+    activeProfileId: 'prof-b',
+    profiles: [cloudProfileA, profileB],
+    deletedProfileIds: [],
+    gameState: gsB,
+    customUniverses: [],
+  });
+
+  // All 3 profiles preserved, Profile A took newer Day 9 version, active stayed prof-c (newer local store)
+  assert.equal(res.merged.profiles.length, 3);
+  assert.equal(res.merged.profiles.find((p) => p.id === 'prof-a')?.gameState.dayNumber, 9);
+  assert.equal(res.merged.activeProfileId, 'prof-c');
+  assert.equal(res.shouldPushToCloud, true);
+
+  // Switch, rename, delete lifecycle
+  const switched = switchProfileInStore(res.merged, 'prof-b', '2026-11-28T08:05:00.000Z');
+  assert.equal(switched.activeProfileId, 'prof-b');
+
+  const renamed = renameProfileInStore(switched, 'prof-b', 'Marcus Hogwarts', '2026-11-28T08:06:00.000Z');
+  assert.equal(renamed.profiles.find((p) => p.id === 'prof-b')?.name, 'Marcus Hogwarts');
+
+  const afterDelete = deleteProfileFromStore(renamed, 'prof-b', '2026-11-28T08:10:00.000Z');
+  assert.equal(afterDelete.profiles.length, 2);
+  assert.notEqual(afterDelete.activeProfileId, 'prof-b');
+
+  // Reconciling with stale cloud that still has prof-b must NOT resurrect prof-b
+  const afterStaleMerge = mergeCloudAndLocalProfiles(afterDelete, {
+    version: 2,
+    updatedAt: '2026-11-28T07:30:00.000Z',
+    activeProfileId: 'prof-b',
+    profiles: [cloudProfileA, profileB],
+    deletedProfileIds: [],
+    gameState: gsB,
+    customUniverses: [],
+  });
+  assert.equal(afterStaleMerge.merged.profiles.some((p) => p.id === 'prof-b'), false);
+});

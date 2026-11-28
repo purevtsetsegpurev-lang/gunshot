@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowRightLeft,
   CheckCircle2,
   Circle,
   TrendingUp,
@@ -17,7 +18,9 @@ import type {
   GameMode,
   GameState,
   NotificationToast,
+  ProfileStoreState,
   QuestActionType,
+  SaveProfile,
   UniverseConfig,
 } from '@/lib/types';
 import { PREBUILT_UNIVERSES, createInitialGameState } from '@/lib/data/universes';
@@ -34,12 +37,17 @@ import {
 import {
   DriveTokenExpiredError,
   GOOGLE_DRIVE_SCOPES,
+  createProfileRecord,
+  deleteProfileFromStore,
   fetchAppConfig,
   fetchGoogleUserInfo,
   googleDriveSync,
   loadGoogleIdentityServices,
+  mergeCloudAndLocalProfiles,
   mergeCustomUniverses,
-  resolveCloudVsLocalSave,
+  renameProfileInStore,
+  switchProfileInStore,
+  upsertProfileInList,
   type CloudSavePayload,
   type DriveSyncStatus,
   type GoogleTokenClient,
@@ -61,9 +69,18 @@ import CastManager from './CastManager';
 import CharacterCreatorModal from './CharacterCreatorModal';
 import CreateUniverseModal from './CreateUniverseModal';
 import StartScreen from './StartScreen';
+import ProfileSwitcherModal from './ProfileSwitcherModal';
 
 const STORAGE_KEY_RUN = 'status_pulse_saved_run_v1';
+const STORAGE_KEY_PROFILES = 'status_pulse_profiles_v1';
 const STORAGE_KEY_UNIVERSES = 'status_pulse_custom_universes_v1';
+
+const EMPTY_PROFILE_STORE: ProfileStoreState = {
+  activeProfileId: null,
+  profiles: [],
+  deletedProfileIds: [],
+  updatedAt: '',
+};
 
 function migrateSavedRun(raw: GameState): GameState {
   return {
@@ -106,6 +123,7 @@ function migrateSavedRun(raw: GameState): GameState {
 export default function StatusPulseApp() {
   const [hydrated, setHydrated] = useState(false);
   const [savedRun, setSavedRun] = useState<GameState | null>(null);
+  const [profileStore, setProfileStore] = useState<ProfileStoreState>(EMPTY_PROFILE_STORE);
   const [customUniverses, setCustomUniverses] = useState<UniverseConfig[]>([]);
   const [gameState, setGameState] = useState<GameState | null>(null);
 
@@ -116,6 +134,7 @@ export default function StatusPulseApp() {
   const [shareStoryOpen, setShareStoryOpen] = useState(false);
   const [charCreatorOpen, setCharCreatorOpen] = useState(false);
   const [createUniverseOpen, setCreateUniverseOpen] = useState(false);
+  const [profileSwitcherOpen, setProfileSwitcherOpen] = useState(false);
   const [isAdvancingDay, setIsAdvancingDay] = useState(false);
   const [isPulsingLive, setIsPulsingLive] = useState(false);
   const [showApiKeySettings, setShowApiKeySettings] = useState(false);
@@ -140,6 +159,7 @@ export default function StatusPulseApp() {
 
   const gameStateRef = useRef<GameState | null>(null);
   const savedRunRef = useRef<GameState | null>(null);
+  const profileStoreRef = useRef<ProfileStoreState>(EMPTY_PROFILE_STORE);
   const customUniversesRef = useRef<UniverseConfig[]>([]);
   const googleUserRef = useRef<GoogleUserProfile | null>(null);
   const googleClientIdRef = useRef<string>('');
@@ -150,6 +170,9 @@ export default function StatusPulseApp() {
   useEffect(() => {
     savedRunRef.current = savedRun;
   }, [savedRun]);
+  useEffect(() => {
+    profileStoreRef.current = profileStore;
+  }, [profileStore]);
   useEffect(() => {
     customUniversesRef.current = customUniverses;
   }, [customUniverses]);
@@ -186,21 +209,69 @@ export default function StatusPulseApp() {
     [],
   );
 
-  // Load saved state, /api/config, & ?autostart=1 on mount
+  // Load saved state, multi-profile store, /api/config, & ?autostart=1 on mount
   useEffect(() => {
     let loadedRun: GameState | null = null;
     let loadedCustom: UniverseConfig[] = [];
+    let loadedStore: ProfileStoreState = EMPTY_PROFILE_STORE;
     try {
       const rawCustom = localStorage.getItem(STORAGE_KEY_UNIVERSES);
       if (rawCustom) {
         const parsed = JSON.parse(rawCustom);
         if (Array.isArray(parsed)) loadedCustom = parsed;
       }
-      const rawRun = localStorage.getItem(STORAGE_KEY_RUN);
-      if (rawRun) {
-        const parsedRun = JSON.parse(rawRun) as GameState;
-        if (parsedRun && parsedRun.player && Array.isArray(parsedRun.characters)) {
-          loadedRun = migrateSavedRun(parsedRun);
+
+      const rawProfiles = localStorage.getItem(STORAGE_KEY_PROFILES);
+      if (rawProfiles) {
+        const parsedStore = JSON.parse(rawProfiles) as Partial<ProfileStoreState>;
+        if (parsedStore && Array.isArray(parsedStore.profiles)) {
+          const migratedProfiles: SaveProfile[] = parsedStore.profiles
+            .filter((p) => p && typeof p.id === 'string' && p.gameState?.player)
+            .map((p) => ({
+              ...p,
+              gameState: migrateSavedRun(p.gameState),
+            }));
+          const resolvedActiveId =
+            parsedStore.activeProfileId &&
+            migratedProfiles.some((p) => p.id === parsedStore.activeProfileId)
+              ? parsedStore.activeProfileId
+              : migratedProfiles[0]?.id ?? null;
+          loadedStore = {
+            activeProfileId: resolvedActiveId,
+            profiles: migratedProfiles,
+            deletedProfileIds: Array.isArray(parsedStore.deletedProfileIds)
+              ? parsedStore.deletedProfileIds
+              : [],
+            updatedAt:
+              typeof parsedStore.updatedAt === 'string'
+                ? parsedStore.updatedAt
+                : migratedProfiles[0]?.updatedAt || '',
+          };
+          loadedRun =
+            migratedProfiles.find((p) => p.id === resolvedActiveId)?.gameState ??
+            migratedProfiles[0]?.gameState ??
+            null;
+        }
+      }
+
+      if (loadedStore.profiles.length === 0) {
+        const rawRun = localStorage.getItem(STORAGE_KEY_RUN);
+        if (rawRun) {
+          const parsedRun = JSON.parse(rawRun) as GameState;
+          if (parsedRun && parsedRun.player && Array.isArray(parsedRun.characters)) {
+            loadedRun = migrateSavedRun(parsedRun);
+            const defaultProfile = createProfileRecord(
+              loadedRun,
+              loadedRun.player.name,
+              'default-profile',
+            );
+            loadedStore = {
+              activeProfileId: defaultProfile.id,
+              profiles: [defaultProfile],
+              deletedProfileIds: [],
+              updatedAt: defaultProfile.updatedAt,
+            };
+          }
         }
       }
     } catch {
@@ -211,18 +282,33 @@ export default function StatusPulseApp() {
 
     queueMicrotask(() => {
       setCustomUniverses(loadedCustom);
-      setSavedRun(loadedRun);
-      if (autostart) {
-        if (loadedRun) {
+      if (autostart && !loadedRun) {
+        const initialRun = createInitialGameState({
+          universe: PREBUILT_UNIVERSES[0],
+          gameMode: 'goal',
+          existingCustomUniverses: loadedCustom,
+        });
+        const initialProfile = createProfileRecord(
+          initialRun,
+          initialRun.player.name,
+          'default-profile',
+        );
+        const autostartStore: ProfileStoreState = {
+          activeProfileId: initialProfile.id,
+          profiles: [initialProfile],
+          deletedProfileIds: loadedStore.deletedProfileIds,
+          updatedAt: initialProfile.updatedAt,
+        };
+        profileStoreRef.current = autostartStore;
+        setProfileStore(autostartStore);
+        setSavedRun(initialRun);
+        setGameState(initialRun);
+      } else {
+        profileStoreRef.current = loadedStore;
+        setProfileStore(loadedStore);
+        setSavedRun(loadedRun);
+        if (autostart && loadedRun) {
           setGameState(loadedRun);
-        } else {
-          setGameState(
-            createInitialGameState({
-              universe: PREBUILT_UNIVERSES[0],
-              gameMode: 'goal',
-              existingCustomUniverses: loadedCustom,
-            }),
-          );
         }
       }
       setHydrated(true);
@@ -238,12 +324,49 @@ export default function StatusPulseApp() {
     });
   }, []);
 
-  // Automatically save every gameState update to localStorage immediately
+  // Keep a live view of profiles where the active profile always reflects in-memory gameState
+  const effectiveProfileStore = useMemo<ProfileStoreState>(() => {
+    if (!gameState) return profileStore;
+    const activeId = profileStore.activeProfileId;
+    if (!activeId) return profileStore;
+    const existing = profileStore.profiles.find((p) => p.id === activeId);
+    if (!existing) return profileStore;
+    const updatedProfile: SaveProfile = {
+      ...existing,
+      gameState,
+      updatedAt: gameState.updatedAt || existing.updatedAt,
+    };
+    return {
+      ...profileStore,
+      profiles: upsertProfileInList(profileStore.profiles, updatedProfile),
+    };
+  }, [gameState, profileStore]);
+
+  // Automatically save every gameState update to localStorage & active profile slot immediately
   useEffect(() => {
     if (!hydrated || !gameState) return;
     try {
-      const updated = { ...gameState, updatedAt: new Date().toISOString() };
+      const nowIso = new Date().toISOString();
+      const updated = { ...gameState, updatedAt: nowIso };
       localStorage.setItem(STORAGE_KEY_RUN, JSON.stringify(updated));
+
+      const currentStore = profileStoreRef.current;
+      const targetId = currentStore.activeProfileId || 'default-profile';
+      const existing = currentStore.profiles.find((p) => p.id === targetId);
+      const nextProfile: SaveProfile = {
+        id: targetId,
+        name: existing?.name || updated.player.name || 'Player Profile',
+        updatedAt: nowIso,
+        gameState: updated,
+      };
+      const nextStore: ProfileStoreState = {
+        ...currentStore,
+        activeProfileId: targetId,
+        profiles: upsertProfileInList(currentStore.profiles, nextProfile),
+        updatedAt: nowIso,
+      };
+      profileStoreRef.current = nextStore;
+      localStorage.setItem(STORAGE_KEY_PROFILES, JSON.stringify(nextStore));
     } catch {
       // Ignore quota errors
     }
@@ -279,15 +402,38 @@ export default function StatusPulseApp() {
     return token;
   }, []);
 
-  const applyCloudPayload = useCallback(
-    (payload: CloudSavePayload, fileId: string, options?: { openRun?: boolean }) => {
+  const buildSyncedProfileStore = useCallback((): ProfileStoreState => {
+    const baseStore = profileStoreRef.current;
+    const liveRun = gameStateRef.current ?? savedRunRef.current;
+    if (!liveRun) return baseStore;
+
+    const activeId = baseStore.activeProfileId || 'default-profile';
+    const existing = baseStore.profiles.find((p) => p.id === activeId);
+    const updatedAt = liveRun.updatedAt || existing?.updatedAt || new Date().toISOString();
+    const updatedProfile: SaveProfile = {
+      id: activeId,
+      name: existing?.name || liveRun.player.name || 'Player Profile',
+      updatedAt,
+      gameState: { ...liveRun, updatedAt },
+    };
+    return {
+      ...baseStore,
+      activeProfileId: activeId,
+      profiles: upsertProfileInList(baseStore.profiles, updatedProfile),
+      updatedAt: baseStore.updatedAt || updatedAt,
+    };
+  }, []);
+
+  const applyMergedStore = useCallback(
+    (
+      nextStore: ProfileStoreState,
+      mergedCustom: UniverseConfig[],
+      fileId: string,
+      options?: { openRun?: boolean; updateActiveRun?: boolean },
+    ) => {
       driveFileIdRef.current = fileId;
       isApplyingCloudRef.current = true;
 
-      const mergedCustom = mergeCustomUniverses(
-        customUniversesRef.current,
-        payload.customUniverses ?? [],
-      );
       setCustomUniverses(mergedCustom);
       try {
         localStorage.setItem(STORAGE_KEY_UNIVERSES, JSON.stringify(mergedCustom));
@@ -295,20 +441,48 @@ export default function StatusPulseApp() {
         // Ignore quota errors
       }
 
-      if (payload.gameState) {
-        const migrated = migrateSavedRun({
-          ...payload.gameState,
-          updatedAt: payload.updatedAt || payload.gameState.updatedAt,
-        });
-        setSavedRun(migrated);
+      const migratedProfiles: SaveProfile[] = nextStore.profiles.map((p) => ({
+        ...p,
+        gameState: migrateSavedRun(p.gameState),
+      }));
+      const migratedStore: ProfileStoreState = {
+        ...nextStore,
+        profiles: migratedProfiles,
+      };
+      profileStoreRef.current = migratedStore;
+      setProfileStore(migratedStore);
+
+      const activeProfile =
+        migratedProfiles.find((p) => p.id === migratedStore.activeProfileId) ??
+        migratedProfiles[0] ??
+        null;
+
+      if (activeProfile) {
+        setSavedRun(activeProfile.gameState);
         try {
-          localStorage.setItem(STORAGE_KEY_RUN, JSON.stringify(migrated));
+          localStorage.setItem(STORAGE_KEY_RUN, JSON.stringify(activeProfile.gameState));
         } catch {
           // Ignore quota errors
         }
-        if (options?.openRun || gameStateRef.current) {
-          setGameState(migrated);
+        if (options?.openRun || (options?.updateActiveRun && gameStateRef.current)) {
+          setGameState(activeProfile.gameState);
         }
+      } else {
+        setSavedRun(null);
+        try {
+          localStorage.removeItem(STORAGE_KEY_RUN);
+        } catch {
+          // Ignore storage errors
+        }
+        if (gameStateRef.current) {
+          setGameState(null);
+        }
+      }
+
+      try {
+        localStorage.setItem(STORAGE_KEY_PROFILES, JSON.stringify(migratedStore));
+      } catch {
+        // Ignore quota errors
       }
     },
     [],
@@ -316,9 +490,19 @@ export default function StatusPulseApp() {
 
   const pushStateToDrive = useCallback(
     async (token: string, reconnectFn: () => void): Promise<boolean> => {
-      const currentRun = gameStateRef.current ?? savedRunRef.current;
+      const store = buildSyncedProfileStore();
+      const currentRun =
+        store.profiles.find((p) => p.id === store.activeProfileId)?.gameState ??
+        gameStateRef.current ??
+        savedRunRef.current ??
+        null;
       const currentCustom = customUniversesRef.current;
-      if (!currentRun && currentCustom.length === 0) {
+
+      if (
+        store.profiles.length === 0 &&
+        store.deletedProfileIds.length === 0 &&
+        currentCustom.length === 0
+      ) {
         setDriveSyncStatus('synced');
         return true;
       }
@@ -327,8 +511,11 @@ export default function StatusPulseApp() {
       try {
         const nowIso = new Date().toISOString();
         const payload: CloudSavePayload = {
-          version: 1,
-          updatedAt: currentRun?.updatedAt || nowIso,
+          version: 2,
+          updatedAt: store.updatedAt || currentRun?.updatedAt || nowIso,
+          activeProfileId: store.activeProfileId,
+          profiles: store.profiles,
+          deletedProfileIds: store.deletedProfileIds,
           gameState: currentRun ? { ...currentRun, updatedAt: currentRun.updatedAt || nowIso } : null,
           customUniverses: currentCustom,
         };
@@ -345,7 +532,7 @@ export default function StatusPulseApp() {
         return false;
       }
     },
-    [handleTokenExpired],
+    [buildSyncedProfileStore, handleTokenExpired],
   );
 
   const reconcileWithDrive = useCallback(
@@ -357,10 +544,10 @@ export default function StatusPulseApp() {
       setDriveSyncStatus('syncing');
       try {
         const cloud = await googleDriveSync.loadLatestSave(token);
-        const localRun = gameStateRef.current ?? savedRunRef.current;
+        const localStore = buildSyncedProfileStore();
 
         if (!cloud) {
-          if (localRun || customUniversesRef.current.length > 0) {
+          if (localStore.profiles.length > 0 || customUniversesRef.current.length > 0) {
             await pushStateToDrive(token, reconnectFn);
           } else {
             setDriveSyncStatus('synced');
@@ -369,45 +556,27 @@ export default function StatusPulseApp() {
         }
 
         driveFileIdRef.current = cloud.file.id;
-        const decision = resolveCloudVsLocalSave({
-          hasLocalGameState: Boolean(localRun),
-          localUpdatedAt: localRun?.updatedAt,
-          hasCloudGameState: Boolean(cloud.payload.gameState),
-          cloudUpdatedAt: cloud.payload.updatedAt,
-          cloudModifiedTime: cloud.file.modifiedTime,
+        const { merged, customUniverses: cloudCustom, shouldPushToCloud, switchedFromCloud } =
+          mergeCloudAndLocalProfiles(localStore, cloud.payload, cloud.file.modifiedTime);
+        const mergedCustom = mergeCustomUniverses(customUniversesRef.current, cloudCustom);
+
+        applyMergedStore(merged, mergedCustom, cloud.file.id, {
+          openRun: switchedFromCloud && options?.openRunOnCloudLoad,
+          updateActiveRun: switchedFromCloud,
         });
 
-        if (decision === 'use_cloud') {
-          applyCloudPayload(cloud.payload, cloud.file.id, {
-            openRun: options?.openRunOnCloudLoad,
-          });
-          setDriveSyncStatus('synced');
-          if (options?.showToast) {
-            pushToast(
-              'Cloud Save Synced',
-              'Loaded newer progress from your Google Drive appDataFolder.',
-              'positive',
-            );
-          }
-        } else if (decision === 'use_local') {
+        if (shouldPushToCloud) {
           await pushStateToDrive(token, reconnectFn);
         } else {
-          // Ensure any cloud custom universes are merged seamlessly
-          if ((cloud.payload.customUniverses ?? []).length > 0) {
-            const merged = mergeCustomUniverses(
-              customUniversesRef.current,
-              cloud.payload.customUniverses,
-            );
-            if (merged.length > customUniversesRef.current.length) {
-              setCustomUniverses(merged);
-              try {
-                localStorage.setItem(STORAGE_KEY_UNIVERSES, JSON.stringify(merged));
-              } catch {
-                // Ignore quota
-              }
-            }
-          }
           setDriveSyncStatus('synced');
+        }
+
+        if (switchedFromCloud && options?.showToast) {
+          pushToast(
+            'Cloud Profiles Synced',
+            `Synced ${merged.profiles.length} ${merged.profiles.length === 1 ? 'profile' : 'profiles'} with your Google Drive appDataFolder.`,
+            'positive',
+          );
         }
       } catch (err) {
         if (err instanceof DriveTokenExpiredError) {
@@ -417,7 +586,7 @@ export default function StatusPulseApp() {
         setDriveSyncStatus('error');
       }
     },
-    [applyCloudPayload, handleTokenExpired, pushStateToDrive, pushToast],
+    [applyMergedStore, buildSyncedProfileStore, handleTokenExpired, pushStateToDrive, pushToast],
   );
 
   const signInGoogleRef = useRef<() => void>(() => {});
@@ -575,6 +744,7 @@ export default function StatusPulseApp() {
     };
   }, [
     gameState,
+    profileStore,
     customUniverses,
     googleUser,
     hydrated,
@@ -681,6 +851,22 @@ export default function StatusPulseApp() {
     };
   };
 
+  const persistProfileStoreLocal = (nextStore: ProfileStoreState, activeRun: GameState | null) => {
+    profileStoreRef.current = nextStore;
+    setProfileStore(nextStore);
+    setSavedRun(activeRun);
+    try {
+      localStorage.setItem(STORAGE_KEY_PROFILES, JSON.stringify(nextStore));
+      if (activeRun) {
+        localStorage.setItem(STORAGE_KEY_RUN, JSON.stringify(activeRun));
+      } else {
+        localStorage.removeItem(STORAGE_KEY_RUN);
+      }
+    } catch {
+      // Ignore quota errors
+    }
+  };
+
   const handleStartNewGame = (params: {
     universe: UniverseConfig;
     gameMode: GameMode;
@@ -688,14 +874,117 @@ export default function StatusPulseApp() {
     playerHandle: string;
     playerBio: string;
     playerAvatar: string;
+    profileName?: string;
   }) => {
     const fresh = createInitialGameState({
       ...params,
       existingCustomUniverses: customUniverses,
     });
+    const currentStore = buildSyncedProfileStore();
+    const newProfile = createProfileRecord(fresh, params.profileName || fresh.player.name);
+    const nextStore: ProfileStoreState = {
+      ...currentStore,
+      activeProfileId: newProfile.id,
+      profiles: upsertProfileInList(currentStore.profiles, newProfile),
+      updatedAt: newProfile.updatedAt,
+    };
+
+    pendingImmediateSyncRef.current = true;
+    persistProfileStoreLocal(nextStore, fresh);
     setGameState(fresh);
     setSelectedDmCharId(null);
+    setAccountModalId(null);
+    setActiveStoryId(null);
     setActiveTab('feed');
+    pushToast(
+      'Profile Created',
+      `${newProfile.name} is active and backed up alongside your saved profiles.`,
+      'positive',
+    );
+  };
+
+  const handleSwitchProfile = (profileId: string) => {
+    const currentStore = buildSyncedProfileStore();
+    const target = currentStore.profiles.find((p) => p.id === profileId);
+    if (!target) return;
+
+    const nowIso = new Date().toISOString();
+    const switchedStore = switchProfileInStore(currentStore, profileId, nowIso);
+    const migratedRun = migrateSavedRun(target.gameState);
+
+    pendingImmediateSyncRef.current = true;
+    persistProfileStoreLocal(switchedStore, migratedRun);
+    setGameState(migratedRun);
+    setSelectedDmCharId(null);
+    setAccountModalId(null);
+    setActiveStoryId(null);
+    setActiveTab('feed');
+    setProfileSwitcherOpen(false);
+    pushToast(
+      'Switched Profile',
+      `Now playing "${target.name}" (${migratedRun.player.name} · Day ${migratedRun.dayNumber}).`,
+      'positive',
+    );
+  };
+
+  const handleRenameProfile = (profileId: string, newName: string) => {
+    const currentStore = buildSyncedProfileStore();
+    const nextStore = renameProfileInStore(currentStore, profileId, newName);
+    const activeRun =
+      nextStore.profiles.find((p) => p.id === nextStore.activeProfileId)?.gameState ??
+      gameStateRef.current ??
+      savedRunRef.current ??
+      null;
+    pendingImmediateSyncRef.current = true;
+    persistProfileStoreLocal(nextStore, activeRun);
+    pushToast('Profile Renamed', `Updated profile name to "${newName.trim()}".`, 'neutral');
+  };
+
+  const handleDeleteProfile = (profileId: string) => {
+    const currentStore = buildSyncedProfileStore();
+    const removed = currentStore.profiles.find((p) => p.id === profileId);
+    const wasActive = currentStore.activeProfileId === profileId;
+    const nextStore = deleteProfileFromStore(currentStore, profileId);
+    const nextActiveProfile =
+      nextStore.profiles.find((p) => p.id === nextStore.activeProfileId) ?? null;
+    const nextActiveRun = nextActiveProfile ? migrateSavedRun(nextActiveProfile.gameState) : null;
+
+    pendingImmediateSyncRef.current = true;
+    persistProfileStoreLocal(nextStore, nextActiveRun);
+
+    if (wasActive) {
+      setSelectedDmCharId(null);
+      setAccountModalId(null);
+      setActiveStoryId(null);
+      if (nextActiveRun && gameStateRef.current) {
+        setGameState(nextActiveRun);
+      } else if (!nextActiveRun) {
+        setGameState(null);
+        setProfileSwitcherOpen(false);
+      }
+    }
+
+    if (removed) {
+      pushToast(
+        'Profile Deleted',
+        `"${removed.name}" was removed${googleUserRef.current ? ' locally and queued to sync with Google Drive' : ''}.`,
+        'warning',
+      );
+    }
+  };
+
+  const handleCreateNewProfileFlow = () => {
+    const currentStore = buildSyncedProfileStore();
+    const activeRun =
+      currentStore.profiles.find((p) => p.id === currentStore.activeProfileId)?.gameState ??
+      savedRunRef.current ??
+      null;
+    persistProfileStoreLocal(currentStore, activeRun);
+    setProfileSwitcherOpen(false);
+    setGameState(null);
+    setTimeout(() => {
+      document.getElementById('setup')?.scrollIntoView({ behavior: 'smooth' });
+    }, 80);
   };
 
   const handleCreateUniverse = (universe: UniverseConfig) => {
@@ -1821,6 +2110,8 @@ export default function StatusPulseApp() {
           onContinueSaved={() => savedRun && setGameState(savedRun)}
           onStartNewGame={handleStartNewGame}
           onOpenCreateUniverse={() => setCreateUniverseOpen(true)}
+          profilesCount={effectiveProfileStore.profiles.length}
+          onOpenProfiles={() => setProfileSwitcherOpen(true)}
           googleClientId={googleClientId}
           googleUser={googleUser}
           driveSyncStatus={driveSyncStatus}
@@ -1829,6 +2120,25 @@ export default function StatusPulseApp() {
           onSignInGoogle={handleSignInGoogle}
           onSignOutGoogle={handleSignOutGoogle}
         />
+        {profileSwitcherOpen && (
+          <ProfileSwitcherModal
+            profiles={effectiveProfileStore.profiles}
+            activeProfileId={effectiveProfileStore.activeProfileId}
+            universes={allUniverses}
+            inActiveGame={false}
+            googleClientId={googleClientId}
+            googleUser={googleUser}
+            driveSyncStatus={driveSyncStatus}
+            onClose={() => setProfileSwitcherOpen(false)}
+            onSwitchProfile={handleSwitchProfile}
+            onRenameProfile={handleRenameProfile}
+            onDeleteProfile={handleDeleteProfile}
+            onCreateNewProfile={handleCreateNewProfileFlow}
+            onSignInGoogle={handleSignInGoogle}
+            onSyncNow={handleManualSyncNow}
+            onSignOutGoogle={handleSignOutGoogle}
+          />
+        )}
         {createUniverseOpen && (
           <CreateUniverseModal
             onClose={() => setCreateUniverseOpen(false)}
@@ -1896,6 +2206,8 @@ export default function StatusPulseApp() {
         activitiesCount={gameState.activityHistory.length}
         dayNumber={gameState.dayNumber}
         onOpenSettings={() => setShowApiKeySettings(true)}
+        profilesCount={effectiveProfileStore.profiles.length}
+        onOpenProfiles={() => setProfileSwitcherOpen(true)}
         googleUser={googleUser}
         googleClientId={googleClientId}
         driveSyncStatus={driveSyncStatus}
@@ -1989,6 +2301,24 @@ export default function StatusPulseApp() {
                     />
                   </div>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => setProfileSwitcherOpen(true)}
+                  className="mt-3.5 flex w-full items-center justify-between gap-2 rounded-xl border border-[#232634] bg-[#0D0F15] px-3 py-2 text-xs font-semibold text-[#CBD5E1] transition-colors hover:border-indigo-400/50 hover:text-white"
+                >
+                  <span className="flex items-center gap-1.5 truncate">
+                    <ArrowRightLeft className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
+                    <span className="truncate">
+                      {effectiveProfileStore.profiles.find(
+                        (p) => p.id === effectiveProfileStore.activeProfileId,
+                      )?.name ?? gameState.player.name}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-[11px] font-bold text-indigo-300 tabular-nums">
+                    Switch ({effectiveProfileStore.profiles.length})
+                  </span>
+                </button>
               </div>
 
               {/* Active Act Tracker */}
@@ -2102,6 +2432,25 @@ export default function StatusPulseApp() {
                     </span>
                   </button>
                 )}
+
+                <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px]">
+                  <span className="truncate text-[#94A3B8]">
+                    Profile:{' '}
+                    <span className="font-semibold text-[#E2E8F0]">
+                      {effectiveProfileStore.profiles.find(
+                        (p) => p.id === effectiveProfileStore.activeProfileId,
+                      )?.name ?? gameState.player.name}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setProfileSwitcherOpen(true)}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#2A2E3F] bg-[#181B26] px-2.5 py-1 text-[11px] font-semibold text-indigo-300 hover:border-indigo-400/60 tabular-nums"
+                  >
+                    <ArrowRightLeft className="h-3 w-3" />
+                    <span>Switch ({effectiveProfileStore.profiles.length})</span>
+                  </button>
+                </div>
               </div>
 
               <StoriesBar
@@ -2295,6 +2644,8 @@ export default function StatusPulseApp() {
               setSavedRun(gameState);
               setGameState(null);
             }}
+            profilesCount={effectiveProfileStore.profiles.length}
+            onOpenProfiles={() => setProfileSwitcherOpen(true)}
           />
         )}
       </main>
@@ -2316,6 +2667,27 @@ export default function StatusPulseApp() {
           }}
           onToggleBlock={handleToggleBlockCharacter}
           onDeleteCharacter={handleDeleteCharacter}
+          onOpenProfiles={() => setProfileSwitcherOpen(true)}
+        />
+      )}
+
+      {profileSwitcherOpen && (
+        <ProfileSwitcherModal
+          profiles={effectiveProfileStore.profiles}
+          activeProfileId={effectiveProfileStore.activeProfileId}
+          universes={allUniverses}
+          inActiveGame
+          googleClientId={googleClientId}
+          googleUser={googleUser}
+          driveSyncStatus={driveSyncStatus}
+          onClose={() => setProfileSwitcherOpen(false)}
+          onSwitchProfile={handleSwitchProfile}
+          onRenameProfile={handleRenameProfile}
+          onDeleteProfile={handleDeleteProfile}
+          onCreateNewProfile={handleCreateNewProfileFlow}
+          onSignInGoogle={handleSignInGoogle}
+          onSyncNow={handleManualSyncNow}
+          onSignOutGoogle={handleSignOutGoogle}
         />
       )}
 
