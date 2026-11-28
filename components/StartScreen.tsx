@@ -145,8 +145,20 @@ export default function StartScreen({
                 <span className="max-w-[120px] truncate font-semibold text-[#F8FAFC]">
                   {googleUser.name}
                 </span>
-                <span className="text-[11px] font-medium text-emerald-400">
-                  {driveSyncStatus === 'syncing' ? 'Syncing...' : 'Drive Synced'}
+                <span
+                  className={`text-[11px] font-medium ${
+                    driveSyncStatus === 'expired'
+                      ? 'text-amber-300'
+                      : driveSyncStatus === 'syncing'
+                        ? 'text-indigo-300'
+                        : 'text-emerald-400'
+                  }`}
+                >
+                  {driveSyncStatus === 'syncing'
+                    ? 'Syncing...'
+                    : driveSyncStatus === 'expired'
+                      ? 'Reconnect'
+                      : 'Drive Synced'}
                 </span>
               </div>
             )}
@@ -257,18 +269,28 @@ export default function StartScreen({
                         {googleUser.email}
                       </p>
                     </div>
-                    <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2 py-1 text-[11px] font-semibold text-emerald-300">
-                      {driveSyncStatus === 'syncing' ? (
-                        <RefreshCw className="h-3 w-3 animate-spin" />
-                      ) : (
-                        <CheckCircle2 className="h-3 w-3" />
-                      )}
-                      {driveSyncStatus === 'syncing'
-                        ? 'Syncing...'
-                        : driveSyncStatus === 'expired'
-                          ? 'Session Expired'
-                          : 'Drive Synced'}
-                    </span>
+                    {driveSyncStatus === 'expired' && onSignInGoogle ? (
+                      <button
+                        type="button"
+                        onClick={onSignInGoogle}
+                        disabled={isGoogleAuthLoading}
+                        className="inline-flex items-center gap-1 rounded-lg bg-amber-500/20 px-2.5 py-1 text-[11px] font-bold text-amber-200 hover:bg-amber-500/30 disabled:opacity-60"
+                      >
+                        <RefreshCw
+                          className={`h-3 w-3 ${isGoogleAuthLoading ? 'animate-spin' : ''}`}
+                        />
+                        <span>{isGoogleAuthLoading ? 'Connecting...' : 'Reconnect'}</span>
+                      </button>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2 py-1 text-[11px] font-semibold text-emerald-300">
+                        {driveSyncStatus === 'syncing' ? (
+                          <RefreshCw className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <CheckCircle2 className="h-3 w-3" />
+                        )}
+                        {driveSyncStatus === 'syncing' ? 'Syncing...' : 'Drive Synced'}
+                      </span>
+                    )}
                     {onSignOutGoogle && (
                       <button
                         type="button"

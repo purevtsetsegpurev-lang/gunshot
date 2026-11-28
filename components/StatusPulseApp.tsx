@@ -37,6 +37,7 @@ import {
 import {
   DriveTokenExpiredError,
   GOOGLE_DRIVE_SCOPES,
+  GOOGLE_USER_STORAGE_KEY,
   createProfileRecord,
   deleteProfileFromStore,
   fetchAppConfig,
@@ -45,6 +46,7 @@ import {
   loadGoogleIdentityServices,
   mergeCloudAndLocalProfiles,
   mergeCustomUniverses,
+  parseStoredGoogleUser,
   renameProfileInStore,
   switchProfileInStore,
   upsertProfileInList,
@@ -156,6 +158,8 @@ export default function StatusPulseApp() {
   const lastCloudCheckAtRef = useRef<number>(0);
   const isApplyingCloudRef = useRef<boolean>(false);
   const tokenExpiredNotifiedRef = useRef<boolean>(false);
+  const silentReconnectAttemptedRef = useRef<boolean>(false);
+  const hasActiveSessionInTabRef = useRef<boolean>(false);
 
   const gameStateRef = useRef<GameState | null>(null);
   const savedRunRef = useRef<GameState | null>(null);
@@ -214,7 +218,10 @@ export default function StatusPulseApp() {
     let loadedRun: GameState | null = null;
     let loadedCustom: UniverseConfig[] = [];
     let loadedStore: ProfileStoreState = EMPTY_PROFILE_STORE;
+    let loadedGoogleUser: GoogleUserProfile | null = null;
     try {
+      loadedGoogleUser = parseStoredGoogleUser(localStorage.getItem(GOOGLE_USER_STORAGE_KEY));
+
       const rawCustom = localStorage.getItem(STORAGE_KEY_UNIVERSES);
       if (rawCustom) {
         const parsed = JSON.parse(rawCustom);
@@ -281,6 +288,11 @@ export default function StatusPulseApp() {
     const autostart = new URLSearchParams(window.location.search).get('autostart') === '1';
 
     queueMicrotask(() => {
+      if (loadedGoogleUser) {
+        googleUserRef.current = loadedGoogleUser;
+        setGoogleUser(loadedGoogleUser);
+        setDriveSyncStatus('syncing');
+      }
       setCustomUniverses(loadedCustom);
       if (autostart && !loadedRun) {
         const initialRun = createInitialGameState({
@@ -610,9 +622,12 @@ export default function StatusPulseApp() {
         throw new Error('Google Identity Services failed to initialize.');
       }
 
+      const hintedEmail = googleUserRef.current?.email || undefined;
       const client = oauth2.initTokenClient({
         client_id: clientId,
         scope: GOOGLE_DRIVE_SCOPES,
+        login_hint: hintedEmail,
+        hint: hintedEmail,
         callback: async (tokenResponse) => {
           if (tokenResponse.error || !tokenResponse.access_token) {
             setIsGoogleAuthLoading(false);
@@ -631,10 +646,16 @@ export default function StatusPulseApp() {
           accessTokenRef.current = token;
           tokenExpiresAtRef.current = Date.now() + Math.max(60, expiresInSec - 90) * 1000;
           tokenExpiredNotifiedRef.current = false;
+          hasActiveSessionInTabRef.current = true;
 
           try {
             const profile = await fetchGoogleUserInfo(token);
             setGoogleUser(profile);
+            try {
+              localStorage.setItem(GOOGLE_USER_STORAGE_KEY, JSON.stringify(profile));
+            } catch {
+              // Ignore quota errors
+            }
             await reconcileWithDrive(token, () => signInGoogleRef.current(), {
               openRunOnCloudLoad: !gameStateRef.current,
               showToast: true,
@@ -652,11 +673,18 @@ export default function StatusPulseApp() {
         },
         error_callback: () => {
           setIsGoogleAuthLoading(false);
+          if (googleUserRef.current) {
+            setDriveSyncStatus('expired');
+          }
         },
       });
 
       tokenClientRef.current = client;
-      client.requestAccessToken({ prompt: googleUserRef.current ? '' : 'consent' });
+      client.requestAccessToken({
+        prompt: googleUserRef.current ? '' : 'consent',
+        login_hint: hintedEmail,
+        hint: hintedEmail,
+      });
     } catch (err) {
       setIsGoogleAuthLoading(false);
       pushToast(
@@ -671,6 +699,93 @@ export default function StatusPulseApp() {
     signInGoogleRef.current = handleSignInGoogle;
   }, [handleSignInGoogle]);
 
+  // Attempt silent background Google Drive session restore once on page refresh
+  useEffect(() => {
+    if (!hydrated || !googleClientId || !googleUser) return;
+    if (accessTokenRef.current || silentReconnectAttemptedRef.current) return;
+    silentReconnectAttemptedRef.current = true;
+
+    let cancelled = false;
+    const timeoutId = setTimeout(() => {
+      if (!cancelled && !accessTokenRef.current && googleUserRef.current) {
+        setDriveSyncStatus('expired');
+      }
+    }, 5000);
+
+    (async () => {
+      try {
+        await loadGoogleIdentityServices();
+        if (cancelled) return;
+        const oauth2 = window.google?.accounts?.oauth2;
+        if (!oauth2?.initTokenClient) {
+          setDriveSyncStatus('expired');
+          return;
+        }
+        const hintedEmail = googleUser.email || undefined;
+        const silentClient = oauth2.initTokenClient({
+          client_id: googleClientId,
+          scope: GOOGLE_DRIVE_SCOPES,
+          login_hint: hintedEmail,
+          hint: hintedEmail,
+          prompt: 'none',
+          callback: async (tokenResponse) => {
+            clearTimeout(timeoutId);
+            if (cancelled) return;
+            if (tokenResponse.error || !tokenResponse.access_token) {
+              setDriveSyncStatus('expired');
+              return;
+            }
+            const token = tokenResponse.access_token;
+            const expiresInSec =
+              typeof tokenResponse.expires_in === 'number' ? tokenResponse.expires_in : 3600;
+            accessTokenRef.current = token;
+            tokenExpiresAtRef.current = Date.now() + Math.max(60, expiresInSec - 90) * 1000;
+            tokenExpiredNotifiedRef.current = false;
+            hasActiveSessionInTabRef.current = true;
+
+            try {
+              const refreshedProfile = await fetchGoogleUserInfo(token);
+              if (cancelled) return;
+              setGoogleUser(refreshedProfile);
+              try {
+                localStorage.setItem(GOOGLE_USER_STORAGE_KEY, JSON.stringify(refreshedProfile));
+              } catch {
+                // Ignore quota errors
+              }
+              await reconcileWithDrive(token, () => signInGoogleRef.current(), {
+                openRunOnCloudLoad: false,
+                showToast: false,
+              });
+            } catch {
+              if (!cancelled) setDriveSyncStatus('expired');
+            }
+          },
+          error_callback: () => {
+            clearTimeout(timeoutId);
+            if (!cancelled) {
+              setDriveSyncStatus('expired');
+            }
+          },
+        });
+        silentClient.requestAccessToken({
+          prompt: 'none',
+          login_hint: hintedEmail,
+          hint: hintedEmail,
+        });
+      } catch {
+        clearTimeout(timeoutId);
+        if (!cancelled) {
+          setDriveSyncStatus('expired');
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timeoutId);
+    };
+  }, [googleClientId, googleUser, hydrated, reconcileWithDrive]);
+
   const handleSignOutGoogle = useCallback(() => {
     const token = accessTokenRef.current;
     if (token) {
@@ -684,10 +799,17 @@ export default function StatusPulseApp() {
       clearTimeout(debounceTimerRef.current);
       debounceTimerRef.current = null;
     }
+    try {
+      localStorage.removeItem(GOOGLE_USER_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
     accessTokenRef.current = null;
     tokenExpiresAtRef.current = 0;
     driveFileIdRef.current = null;
     tokenExpiredNotifiedRef.current = false;
+    hasActiveSessionInTabRef.current = false;
+    silentReconnectAttemptedRef.current = false;
     setGoogleUser(null);
     setDriveSyncStatus('idle');
     pushToast('Signed Out', 'Google Drive sync disconnected. Your local save remains intact.', 'neutral');
@@ -696,18 +818,14 @@ export default function StatusPulseApp() {
   const handleManualSyncNow = useCallback(async () => {
     const token = getValidAccessToken();
     if (!token) {
-      if (googleUserRef.current) {
-        handleTokenExpired(handleSignInGoogle);
-      } else {
-        handleSignInGoogle();
-      }
+      handleSignInGoogle();
       return;
     }
     const ok = await pushStateToDrive(token, handleSignInGoogle);
     if (ok) {
       pushToast('Drive Synced', 'Your game state and photos are backed up to Google Drive.', 'positive');
     }
-  }, [getValidAccessToken, handleSignInGoogle, handleTokenExpired, pushStateToDrive, pushToast]);
+  }, [getValidAccessToken, handleSignInGoogle, pushStateToDrive, pushToast]);
 
   // 2-second debounced auto-sync (+ immediate sync on critical game actions)
   useEffect(() => {
@@ -730,7 +848,11 @@ export default function StatusPulseApp() {
     debounceTimerRef.current = setTimeout(() => {
       const latestToken = getValidAccessToken();
       if (!latestToken) {
-        handleTokenExpired(() => signInGoogleRef.current());
+        if (hasActiveSessionInTabRef.current) {
+          handleTokenExpired(() => signInGoogleRef.current());
+        } else {
+          setDriveSyncStatus('expired');
+        }
         return;
       }
       pushStateToDrive(latestToken, () => signInGoogleRef.current());
@@ -764,7 +886,11 @@ export default function StatusPulseApp() {
 
       const token = getValidAccessToken();
       if (!token) {
-        handleTokenExpired(handleSignInGoogle);
+        if (hasActiveSessionInTabRef.current) {
+          handleTokenExpired(handleSignInGoogle);
+        } else {
+          setDriveSyncStatus('expired');
+        }
         return;
       }
       reconcileWithDrive(token, handleSignInGoogle, {

@@ -12,12 +12,32 @@ export const GOOGLE_DRIVE_SCOPES =
   'https://www.googleapis.com/auth/drive.appdata openid profile email';
 export const DRIVE_SAVE_FILENAME = 'status_pulse_save.json';
 export const GSI_SCRIPT_URL = 'https://accounts.google.com/gsi/client';
+export const GOOGLE_USER_STORAGE_KEY = 'status_pulse_google_user_v1';
 
 export interface GoogleUserProfile {
   sub?: string;
   name: string;
   email: string;
   picture?: string;
+}
+
+export function parseStoredGoogleUser(raw: string | null): GoogleUserProfile | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<GoogleUserProfile> | null;
+    if (!parsed || typeof parsed !== 'object') return null;
+    const email = typeof parsed.email === 'string' ? parsed.email.trim() : '';
+    const name = typeof parsed.name === 'string' ? parsed.name.trim() : '';
+    if (!email && !name) return null;
+    return {
+      sub: typeof parsed.sub === 'string' ? parsed.sub : undefined,
+      name: name || email || 'Google Player',
+      email,
+      picture: typeof parsed.picture === 'string' ? parsed.picture : undefined,
+    };
+  } catch {
+    return null;
+  }
 }
 
 export interface DriveFileMetadata {
@@ -54,7 +74,11 @@ export interface GoogleTokenResponse {
 }
 
 export interface GoogleTokenClient {
-  requestAccessToken: (overrideConfig?: { prompt?: string }) => void;
+  requestAccessToken: (overrideConfig?: {
+    prompt?: string;
+    login_hint?: string;
+    hint?: string;
+  }) => void;
 }
 
 declare global {
@@ -65,6 +89,9 @@ declare global {
           initTokenClient: (config: {
             client_id: string;
             scope: string;
+            prompt?: string;
+            login_hint?: string;
+            hint?: string;
             callback: (response: GoogleTokenResponse) => void;
             error_callback?: (error: { type?: string; message?: string }) => void;
           }) => GoogleTokenClient;

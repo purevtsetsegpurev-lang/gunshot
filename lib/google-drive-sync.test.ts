@@ -322,3 +322,26 @@ test('mergeCloudAndLocalProfiles merges multiple profiles across devices and hon
   });
   assert.equal(afterStaleMerge.merged.profiles.some((p) => p.id === 'prof-b'), false);
 });
+
+test('parseStoredGoogleUser restores valid non-secret profile metadata and rejects invalid strings', async () => {
+  const { parseStoredGoogleUser } = await import('./google-drive-sync');
+  assert.equal(parseStoredGoogleUser(null), null);
+  assert.equal(parseStoredGoogleUser('not-json'), null);
+  assert.equal(parseStoredGoogleUser('{}'), null);
+
+  const restored = parseStoredGoogleUser(
+    JSON.stringify({
+      sub: 'sub-123',
+      name: 'Alex Tester',
+      email: 'alex@example.com',
+      picture: 'https://example.com/a.jpg',
+    }),
+  );
+  assert.deepEqual(restored, {
+    sub: 'sub-123',
+    name: 'Alex Tester',
+    email: 'alex@example.com',
+    picture: 'https://example.com/a.jpg',
+  });
+});
+
