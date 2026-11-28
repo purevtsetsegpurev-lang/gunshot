@@ -57,11 +57,31 @@ function migrateSavedRun(raw: GameState): GameState {
     player: {
       ...raw.player,
       dmFrequency: raw.player.dmFrequency ?? 'medium',
+      galleryPhotos:
+        Array.isArray(raw.player?.galleryPhotos) && raw.player.galleryPhotos.length > 0
+          ? raw.player.galleryPhotos
+          : [
+              'https://i.pinimg.com/736x/48/a6/9e/48a69e3a2bb373e86aa21370fa83ed84.jpg',
+              'https://i.pinimg.com/736x/77/03/6c/77036c43c54f0fe9d6e5f39390775ee6.jpg',
+              'https://i.pinimg.com/originals/c2/f7/c6/c2f7c6a82f34bb3f3c9c96682e992687.jpg',
+              'https://i.pinimg.com/736x/7c/34/49/7c34491a3250a393813b5d42c6583ad8.jpg',
+              'https://i.pinimg.com/736x/f5/37/64/f537641d4ef73df08eefb55aaad6fede.jpg',
+            ],
     },
     characters: (raw.characters ?? []).map((c) => ({
       ...c,
       dmFrequency: c.dmFrequency ?? (c.isNewsAccount ? 'low' : 'medium'),
       isBlocked: Boolean(c.isBlocked),
+      galleryPhotos:
+        Array.isArray(c.galleryPhotos) && c.galleryPhotos.length > 0
+          ? c.galleryPhotos
+          : [
+              'https://i.pinimg.com/736x/48/a6/9e/48a69e3a2bb373e86aa21370fa83ed84.jpg',
+              'https://i.pinimg.com/736x/77/03/6c/77036c43c54f0fe9d6e5f39390775ee6.jpg',
+              'https://i.pinimg.com/originals/c2/f7/c6/c2f7c6a82f34bb3f3c9c96682e992687.jpg',
+              'https://i.pinimg.com/736x/7c/34/49/7c34491a3250a393813b5d42c6583ad8.jpg',
+              'https://i.pinimg.com/736x/f5/37/64/f537641d4ef73df08eefb55aaad6fede.jpg',
+            ],
     })),
     dmThreads: Array.isArray(raw.dmThreads) ? raw.dmThreads : [],
     activityHistory: Array.isArray(raw.activityHistory) ? raw.activityHistory : [],
@@ -594,9 +614,15 @@ export default function StatusPulseApp() {
     });
   };
 
-  const handleReplyToPost = (postId: string, text: string, replyToHandle?: string) => {
+  const handleReplyToPost = async (postId: string, text: string, replyToHandle?: string) => {
+    let targetPost: FeedPost | undefined;
+    let localPlayer = gameState?.player;
+    let localChars = gameState?.characters;
+    let localUniverse = activeUniverse;
+
     setGameState((prev) => {
       if (!prev) return prev;
+      targetPost = prev.posts.find((p) => p.id === postId);
       const posts = prev.posts.map((p) => {
         if (p.id !== postId) return p;
         return {
@@ -616,6 +642,42 @@ export default function StatusPulseApp() {
       });
       return applyQuestAction({ ...prev, posts }, 'reply');
     });
+
+    if (!targetPost || !localPlayer || !localChars) return;
+
+    try {
+      const currentAct = gameState?.acts.find((a) => a.actNumber === gameState?.currentActNumber);
+      const res = await fetch('/api/ai/thread-reply', {
+        method: 'POST',
+        headers: getApiHeaders(),
+        body: JSON.stringify({
+          universeName: localUniverse.name,
+          universeSetting: localUniverse.setting,
+          player: localPlayer,
+          postContent: targetPost.content,
+          existingComments: targetPost.comments,
+          playerCommentText: text,
+          characters: localChars,
+          currentActTitle: currentAct ? `Act ${currentAct.actNumber}: ${currentAct.title}` : undefined,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && Array.isArray(data.comments) && data.comments.length > 0) {
+        setGameState((prev) => {
+          if (!prev) return prev;
+          const posts = prev.posts.map((p) => {
+            if (p.id !== postId) return p;
+            return {
+              ...p,
+              comments: [...p.comments, ...data.comments],
+            };
+          });
+          return { ...prev, posts };
+        });
+      }
+    } catch {
+      // Graceful fallback
+    }
   };
 
   const handleShareStory = (image: string, caption: string) => {

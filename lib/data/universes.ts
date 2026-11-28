@@ -795,9 +795,28 @@ export function createInitialGameState(params: {
     relationshipScore: 100,
     specialDynamic: 'Self',
     dmFrequency: 'medium' as const,
+    galleryPhotos: [
+      'https://i.pinimg.com/736x/48/a6/9e/48a69e3a2bb373e86aa21370fa83ed84.jpg',
+      'https://i.pinimg.com/736x/77/03/6c/77036c43c54f0fe9d6e5f39390775ee6.jpg',
+      'https://i.pinimg.com/originals/c2/f7/c6/c2f7c6a82f34bb3f3c9c96682e992687.jpg',
+      'https://i.pinimg.com/736x/7c/34/49/7c34491a3250a393813b5d42c6583ad8.jpg',
+      'https://i.pinimg.com/736x/f5/37/64/f537641d4ef73df08eefb55aaad6fede.jpg',
+    ],
   };
 
-  const characters = universe.characters.map((c) => ({ ...c }));
+  const characters = universe.characters.map((c) => ({
+    ...c,
+    galleryPhotos:
+      c.galleryPhotos && c.galleryPhotos.length > 0
+        ? c.galleryPhotos
+        : [
+            'https://i.pinimg.com/736x/48/a6/9e/48a69e3a2bb373e86aa21370fa83ed84.jpg',
+            'https://i.pinimg.com/736x/77/03/6c/77036c43c54f0fe9d6e5f39390775ee6.jpg',
+            'https://i.pinimg.com/originals/c2/f7/c6/c2f7c6a82f34bb3f3c9c96682e992687.jpg',
+            'https://i.pinimg.com/736x/7c/34/49/7c34491a3250a393813b5d42c6583ad8.jpg',
+            'https://i.pinimg.com/736x/f5/37/64/f537641d4ef73df08eefb55aaad6fede.jpg',
+          ],
+  }));
   const posts = universe.initialPosts.map((p) => ({
     ...p,
     comments: p.comments.map((c) => ({ ...c })),

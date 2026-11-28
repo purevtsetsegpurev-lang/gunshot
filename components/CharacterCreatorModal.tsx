@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Sparkles, X } from 'lucide-react';
+import { Sparkles, Upload, X } from 'lucide-react';
 import type { Character, DMFrequency } from '@/lib/types';
 import { BUILTIN_PORTRAITS, makePortraitSvg } from '@/lib/avatars';
 import {
@@ -14,6 +14,7 @@ import {
 } from '@/lib/game-rules';
 import AvatarImage from './AvatarImage';
 import { getApiHeaders } from '@/lib/api-client';
+import { DEFAULT_GALLERY_PHOTOS } from './AccountModal';
 
 interface CharacterCreatorModalProps {
   universeName: string;
@@ -42,6 +43,7 @@ export default function CharacterCreatorModal({
   const [isNewsAccount, setIsNewsAccount] = useState(false);
   const [avatar, setAvatar] = useState(BUILTIN_PORTRAITS[4].url);
   const [customAvatarUrl, setCustomAvatarUrl] = useState('');
+  const [galleryPhotos, setGalleryPhotos] = useState<string[]>([...DEFAULT_GALLERY_PHOTOS]);
   const [error, setError] = useState('');
 
   const tierInfo = getRelationshipTierInfo(relationshipScore);
@@ -108,6 +110,29 @@ export default function CharacterCreatorModal({
     reader.readAsDataURL(file);
   };
 
+  const handleUploadGalleryPhoto = (
+    slotIdx: number,
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      setError('Image must be under 5MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        const next = [...galleryPhotos];
+        next[slotIdx] = reader.result;
+        setGalleryPhotos(next);
+        setError('');
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !handle.trim() || !role.trim() || !personality.trim()) {
@@ -129,6 +154,7 @@ export default function CharacterCreatorModal({
       relationshipScore: clampRelationship(relationshipScore),
       specialDynamic: specialDynamic.trim() || 'Acquaintance',
       dmFrequency: isNewsAccount ? 'low' : dmFrequency,
+      galleryPhotos: galleryPhotos.filter((u) => u.trim().length > 0).slice(0, 5),
     });
     onClose();
   };
@@ -335,6 +361,45 @@ export default function CharacterCreatorModal({
             />
             <span>Make this an Anonymous News / Leak Account</span>
           </label>
+
+          {/* Bio Gallery Photos (5 Frames) */}
+          <div className="space-y-2.5 rounded-xl border border-[#232634] bg-[#0D0F15] p-3.5">
+            <div>
+              <label className="block text-xs font-bold text-[#F8FAFC]">
+                Bio Gallery Photos (5 Frames)
+              </label>
+              <p className="text-[11px] text-[#94A3B8]">
+                Upload photos from your device for this character&apos;s bio gallery.
+              </p>
+            </div>
+            <div className="grid grid-cols-5 gap-2 pt-1">
+              {[0, 1, 2, 3, 4].map((slotIdx) => (
+                <div key={slotIdx} className="space-y-1.5 text-center">
+                  <div className="relative aspect-square overflow-hidden rounded-xl border border-[#2A2E3F] bg-[#12141C]">
+                    <img
+                      src={galleryPhotos[slotIdx] || DEFAULT_GALLERY_PHOTOS[slotIdx]}
+                      alt={`Frame ${slotIdx + 1}`}
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover"
+                    />
+                    <span className="absolute top-1 left-1 rounded bg-black/70 px-1 text-[8px] font-bold text-white">
+                      #{slotIdx + 1}
+                    </span>
+                  </div>
+                  <label className="flex cursor-pointer items-center justify-center gap-1 rounded border border-[#2A2E3F] bg-[#181B26] px-1 py-1 text-[10px] font-semibold text-[#CBD5E1] hover:border-indigo-400 hover:text-white transition-colors">
+                    <Upload className="h-2.5 w-2.5 text-indigo-400" />
+                    <span>Upload</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => handleUploadGalleryPhoto(slotIdx, e)}
+                      className="sr-only"
+                    />
+                  </label>
+                </div>
+              ))}
+            </div>
+          </div>
 
           {error && <p className="text-xs font-medium text-rose-400">{error}</p>}
 

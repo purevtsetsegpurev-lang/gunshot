@@ -31,6 +31,7 @@ export interface Character {
   dmFrequency: DMFrequency;
   isBlocked?: boolean;
   faction?: string;
+  galleryPhotos?: string[];
 }
 
 export interface FeedComment {

@@ -1054,3 +1054,86 @@ Generate universe name, tagline, setting, themeDescription, default protagonist 
     schema,
   });
 }
+
+export async function generateThreadReply(input: {
+  universeName: string;
+  universeSetting: string;
+  player: Character;
+  postContent: string;
+  existingComments: FeedComment[];
+  playerCommentText: string;
+  characters: Character[];
+  currentActTitle?: string;
+}): Promise<{ comments: FeedComment[] }> {
+  const activeChars = input.characters.filter((c) => !c.isBlocked);
+  const castSummary = formatCompactCastList(activeChars);
+  const loreRules = buildUniverseLoreRules(input.universeName, input.currentActTitle);
+
+  const schema = {
+    type: Type.OBJECT,
+    properties: {
+      comments: {
+        type: Type.ARRAY,
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            authorId: { type: Type.STRING },
+            text: { type: Type.STRING },
+            replyToIndex: { type: Type.INTEGER },
+          },
+          required: ['authorId', 'text'],
+        },
+      },
+    },
+    required: ['comments'],
+  };
+
+  const res = await generateJsonWithFallback<{
+    comments: Array<{ authorId: string; text: string; replyToIndex?: number }>;
+  }>({
+    systemInstruction: `You are the live conversation simulation engine for STATUS: PULSE. ${INTERNET_VOICE_RULE} ${loreRules}
+The player just replied on a feed thread. Cast members should lively jump in, reply to the player's comment, and reply to each other in real-time back-and-forth debate.`,
+    prompt: `Universe: ${input.universeName} (${input.universeSetting})
+Post: "${input.postContent}"
+Player (${input.player.name}) just commented: "${input.playerCommentText}"
+
+Active Cast:
+${castSummary}
+
+Generate 2-3 fast NPC replies reacting live to the player and to each other (use replyToIndex to chain replies).`,
+    schema,
+  });
+
+  const validIds = new Set(activeChars.map((c) => c.id));
+  const fallbackPool = activeChars.length > 0 ? activeChars : [input.player];
+
+  const comments: FeedComment[] = [];
+  const rawList = res.comments ?? [];
+  for (let i = 0; i < rawList.length; i++) {
+    const raw = rawList[i];
+    if (!raw?.text) continue;
+    const authorId = validIds.has(raw.authorId)
+      ? raw.authorId
+      : fallbackPool[i % fallbackPool.length].id;
+    const replyTarget =
+      typeof raw.replyToIndex === 'number' &&
+      raw.replyToIndex >= 0 &&
+      raw.replyToIndex < comments.length
+        ? comments[raw.replyToIndex]
+        : undefined;
+    const replyAuthor = replyTarget ? activeChars.find((c) => c.id === replyTarget.authorId) : undefined;
+
+    comments.push({
+      id: `thread-reply-${Date.now()}-${i}`,
+      authorId,
+      text: raw.text,
+      timestamp: 'Just now',
+      replyToCommentId: replyTarget?.id,
+      replyToHandle: replyAuthor?.handle,
+      likes: Math.floor(10 + Math.random() * 80),
+    });
+  }
+
+  return { comments };
+}
+

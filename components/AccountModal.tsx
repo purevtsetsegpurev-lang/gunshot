@@ -1,7 +1,19 @@
 'use client';
 
-import React, { useState } from 'react';
-import { Ban, Camera, Edit3, MessageCircle, ShieldCheck, Trash2, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  Ban,
+  Camera,
+  ChevronLeft,
+  ChevronRight,
+  Edit3,
+  MessageCircle,
+  ShieldCheck,
+  Trash2,
+  Upload,
+  X,
+  ZoomIn,
+} from 'lucide-react';
 import type { Character, DMFrequency, FeedPost } from '@/lib/types';
 import { BUILTIN_PORTRAITS } from '@/lib/avatars';
 import {
@@ -15,6 +27,22 @@ import {
   isSafeImageUrl,
 } from '@/lib/game-rules';
 import AvatarImage from './AvatarImage';
+
+export const DEFAULT_GALLERY_PHOTOS = [
+  'https://i.pinimg.com/736x/48/a6/9e/48a69e3a2bb373e86aa21370fa83ed84.jpg',
+  'https://i.pinimg.com/736x/77/03/6c/77036c43c54f0fe9d6e5f39390775ee6.jpg',
+  'https://i.pinimg.com/originals/c2/f7/c6/c2f7c6a82f34bb3f3c9c96682e992687.jpg',
+  'https://i.pinimg.com/736x/7c/34/49/7c34491a3250a393813b5d42c6583ad8.jpg',
+  'https://i.pinimg.com/736x/f5/37/64/f537641d4ef73df08eefb55aaad6fede.jpg',
+];
+
+export function getEffectiveGalleryPhotos(photos?: string[]): string[] {
+  const result: string[] = [];
+  for (let i = 0; i < 5; i++) {
+    result.push(photos?.[i] || DEFAULT_GALLERY_PHOTOS[i]);
+  }
+  return result;
+}
 
 interface AccountModalProps {
   character: Character;
@@ -52,8 +80,34 @@ export default function AccountModal({
   const [avatarUrlInput, setAvatarUrlInput] = useState('');
   const [avatarError, setAvatarError] = useState('');
 
+  const [galleryPhotos, setGalleryPhotos] = useState<string[]>(() =>
+    getEffectiveGalleryPhotos(character.galleryPhotos),
+  );
+  const [galleryError, setGalleryError] = useState('');
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+
+  const activeGalleryPhotos = getEffectiveGalleryPhotos(
+    editing ? galleryPhotos : character.galleryPhotos ?? galleryPhotos,
+  );
+
   const tierInfo = getRelationshipTierInfo(relationshipScore);
   const accountPosts = posts.filter((p) => p.authorId === character.id);
+
+  // Keyboard navigation for Lightbox
+  useEffect(() => {
+    if (lightboxIndex === null) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setLightboxIndex(null);
+      } else if (e.key === 'ArrowLeft') {
+        setLightboxIndex((prev) => (prev !== null && prev > 0 ? prev - 1 : 4));
+      } else if (e.key === 'ArrowRight') {
+        setLightboxIndex((prev) => (prev !== null && prev < 4 ? prev + 1 : 0));
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [lightboxIndex]);
 
   const handleSaveDetails = (e: React.FormEvent) => {
     e.preventDefault();
@@ -61,6 +115,9 @@ export default function AccountModal({
       specialDynamic === '__custom__' && customDynamic.trim()
         ? customDynamic.trim()
         : specialDynamic;
+    const sanitizedPhotos = galleryPhotos.map(
+      (u, idx) => (u && u.trim() ? u.trim() : DEFAULT_GALLERY_PHOTOS[idx]),
+    );
     onUpdateCharacter({
       ...character,
       name: name.trim() || character.name,
@@ -71,15 +128,73 @@ export default function AccountModal({
       specialDynamic: resolvedDynamic,
       relationshipScore: clampRelationship(relationshipScore),
       dmFrequency,
+      galleryPhotos: sanitizedPhotos,
     });
     setEditing(false);
+  };
+
+  const handleUploadGalleryPhoto = (
+    slotIdx: number,
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024) {
+      setGalleryError('Image must be under 8MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        const next = [...galleryPhotos];
+        next[slotIdx] = reader.result;
+        setGalleryPhotos(next);
+        setGalleryError('');
+        // Also auto-save if uploading outside of edit mode (e.g. from lightbox)
+        if (!editing) {
+          onUpdateCharacter({
+            ...character,
+            galleryPhotos: next,
+          });
+        }
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const handleDirectUploadToGallery = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024) {
+      setGalleryError('Image must be under 8MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        const current = getEffectiveGalleryPhotos(character.galleryPhotos ?? galleryPhotos);
+        const next = [...current];
+        // Replace current lightbox index or first frame
+        const targetIndex = lightboxIndex !== null ? lightboxIndex : 0;
+        next[targetIndex] = reader.result;
+        setGalleryPhotos(next);
+        onUpdateCharacter({
+          ...character,
+          galleryPhotos: next,
+        });
+        setGalleryError('');
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
   };
 
   const handleFileAvatar = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 3 * 1024 * 1024) {
-      setAvatarError('Photo must be under 3MB.');
+    if (file.size > 5 * 1024 * 1024) {
+      setAvatarError('Photo must be under 5MB.');
       return;
     }
     const reader = new FileReader();
@@ -105,12 +220,13 @@ export default function AccountModal({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={`${character.name} account page`}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-6 backdrop-blur-sm"
-    >
+    <>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`${character.name} account page`}
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-6 backdrop-blur-sm"
+      >
       <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#232634] bg-[#12141C] shadow-2xl">
         {/* Header Bar */}
         <div className="flex items-center justify-between border-b border-[#232634] px-6 py-4">
@@ -483,6 +599,97 @@ export default function AccountModal({
                 </div>
               )}
 
+              {/* Profile Gallery Photos (5 Frames) */}
+              <div className="space-y-3 rounded-xl border border-[#232634] bg-[#0E1017] p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#CBD5E1]">
+                      Profile Gallery Photos (5 Frames)
+                    </label>
+                    <p className="text-[11px] text-[#94A3B8]">
+                      Upload photos directly from your device or paste aesthetic image URLs.
+                    </p>
+                  </div>
+                </div>
+
+                {galleryError && (
+                  <p className="text-xs font-medium text-rose-400">{galleryError}</p>
+                )}
+
+                <div className="space-y-2.5">
+                  {[0, 1, 2, 3, 4].map((slotIdx) => {
+                    const currentUrl =
+                      galleryPhotos[slotIdx] || DEFAULT_GALLERY_PHOTOS[slotIdx];
+                    return (
+                      <div
+                        key={slotIdx}
+                        className="flex flex-col gap-2 rounded-xl border border-[#232634] bg-[#12141C] p-2.5 sm:flex-row sm:items-center"
+                      >
+                        <div className="flex items-center gap-2.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setLightboxIndex(slotIdx)}
+                            className="group relative h-12 w-12 overflow-hidden rounded-lg border border-[#2A2E3F] bg-[#181B26] shrink-0 text-left focus:outline-none focus:ring-1 focus:ring-indigo-400"
+                            title="Click to preview full photo"
+                          >
+                            <img
+                              src={currentUrl}
+                              alt={`Frame ${slotIdx + 1}`}
+                              referrerPolicy="no-referrer"
+                              className="h-full w-full object-cover transition-transform group-hover:scale-105"
+                            />
+                            <div className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity">
+                              <ZoomIn className="h-3.5 w-3.5 text-white" />
+                            </div>
+                          </button>
+                          <span className="text-xs font-bold text-[#F8FAFC] w-16">
+                            Frame {slotIdx + 1}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-1 items-center gap-2 min-w-0">
+                          <input
+                            type="url"
+                            value={galleryPhotos[slotIdx] ?? ''}
+                            onChange={(e) => {
+                              const next = [...galleryPhotos];
+                              next[slotIdx] = e.target.value;
+                              setGalleryPhotos(next);
+                            }}
+                            placeholder="Image URL or upload from device →"
+                            className="min-w-0 flex-1 rounded-lg border border-[#2A2E3F] bg-[#0D0F15] px-3 py-1.5 text-xs text-[#F8FAFC] placeholder:text-[#64748B]"
+                          />
+
+                          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#2A2E3F] bg-[#181B26] px-3 py-1.5 text-xs font-semibold text-[#F8FAFC] hover:border-indigo-400 hover:bg-[#202434] transition-colors whitespace-nowrap shrink-0">
+                            <Upload className="h-3.5 w-3.5 text-indigo-400" />
+                            <span>From Device</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              onChange={(e) => handleUploadGalleryPhoto(slotIdx, e)}
+                              className="sr-only"
+                            />
+                          </label>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = [...galleryPhotos];
+                              next[slotIdx] = DEFAULT_GALLERY_PHOTOS[slotIdx];
+                              setGalleryPhotos(next);
+                            }}
+                            title="Reset to default Pinterest aesthetic"
+                            className="rounded-lg border border-[#2A2E3F] px-2 py-1.5 text-[11px] font-medium text-[#94A3B8] hover:bg-[#181B26] hover:text-[#F8FAFC] whitespace-nowrap"
+                          >
+                            Reset
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#1D202C]">
                 {!isPlayer && onDeleteCharacter ? (
                   confirmDelete ? (
@@ -541,6 +748,61 @@ export default function AccountModal({
             </form>
           )}
 
+          {/* Profile Gallery Grid (5 Frames) */}
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="text-xs font-bold uppercase tracking-wider text-[#94A3B8]">
+                  Profile Gallery (5 Frames)
+                </h4>
+                <p className="text-[11px] text-[#64748B]">Click any photo to open full view</p>
+              </div>
+
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#2A2E3F] bg-[#181B26] px-3 py-1.5 text-xs font-semibold text-[#F8FAFC] hover:border-indigo-400 hover:bg-[#202434] transition-colors">
+                <Upload className="h-3.5 w-3.5 text-indigo-400" />
+                <span>Upload from Device</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => handleDirectUploadToGallery(e)}
+                  className="sr-only"
+                />
+              </label>
+            </div>
+
+            {galleryError && (
+              <p className="text-xs font-medium text-rose-400">{galleryError}</p>
+            )}
+
+            <div className="grid grid-cols-5 gap-2.5">
+              {activeGalleryPhotos.map((photoUrl, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => setLightboxIndex(idx)}
+                  className="group relative aspect-square overflow-hidden rounded-xl border border-[#232634] bg-[#0D0F15] text-left transition-all hover:border-indigo-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                  title={`Open Frame ${idx + 1} in full view`}
+                >
+                  <img
+                    src={photoUrl}
+                    alt={`${character.name} gallery frame ${idx + 1}`}
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                  />
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-black/45 opacity-0 backdrop-blur-[1px] transition-opacity group-hover:opacity-100">
+                    <ZoomIn className="h-5 w-5 text-white drop-shadow" />
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-white drop-shadow">
+                      Expand
+                    </span>
+                  </div>
+                  <span className="pointer-events-none absolute top-1 left-1 rounded bg-black/70 px-1 py-0.5 text-[9px] font-bold text-white/90 backdrop-blur-sm">
+                    #{idx + 1}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+
           {/* Post History */}
           <div>
             <h4 className="mb-3 text-xs font-bold uppercase tracking-wider text-[#94A3B8]">
@@ -573,5 +835,136 @@ export default function AccountModal({
         </div>
       </div>
     </div>
+
+      {/* Lightbox / Expanded Photo Viewer */}
+      {lightboxIndex !== null && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Expanded Gallery Photo"
+          onClick={() => setLightboxIndex(null)}
+          className="fixed inset-0 z-[70] flex flex-col items-center justify-between bg-black/95 p-4 sm:p-6 backdrop-blur-md animate-in fade-in duration-150"
+        >
+          {/* Lightbox Top Header */}
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex w-full max-w-4xl items-center justify-between gap-4 border-b border-white/10 pb-3"
+          >
+            <div className="flex items-center gap-3">
+              <AvatarImage
+                src={character.avatar}
+                name={character.name}
+                sizeClass="h-9 w-9 ring-1 ring-white/20"
+              />
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm font-bold text-[#F8FAFC]">{character.name}</h3>
+                  <span className="text-xs text-[#94A3B8]">{character.handle}</span>
+                </div>
+                <p className="text-xs font-medium text-indigo-400">
+                  Gallery Frame {lightboxIndex + 1} of {activeGalleryPhotos.length}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/20 transition-colors">
+                <Upload className="h-3.5 w-3.5 text-indigo-300" />
+                <span className="hidden sm:inline">Replace from Device</span>
+                <span className="sm:hidden">Replace</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => handleUploadGalleryPhoto(lightboxIndex, e)}
+                  className="sr-only"
+                />
+              </label>
+
+              <button
+                type="button"
+                onClick={() => setLightboxIndex(null)}
+                aria-label="Close enlarged photo"
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/20 bg-white/10 text-white hover:bg-white/20 transition-colors"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Lightbox Center Image & Navigation */}
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative flex flex-1 w-full max-w-4xl items-center justify-center py-4 my-auto overflow-hidden"
+          >
+            <button
+              type="button"
+              onClick={() =>
+                setLightboxIndex((prev) =>
+                  prev !== null && prev > 0 ? prev - 1 : activeGalleryPhotos.length - 1,
+                )
+              }
+              aria-label="Previous photo"
+              className="absolute left-2 sm:left-4 z-10 flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-black/70 text-white backdrop-blur-sm hover:bg-black/90 hover:scale-105 transition-all shadow-2xl"
+            >
+              <ChevronLeft className="h-6 w-6" />
+            </button>
+
+            <div className="flex items-center justify-center max-h-[72vh] max-w-full">
+              <img
+                src={activeGalleryPhotos[lightboxIndex]}
+                alt={`${character.name} enlarged photo ${lightboxIndex + 1}`}
+                referrerPolicy="no-referrer"
+                className="max-h-[72vh] max-w-[85vw] rounded-2xl object-contain shadow-2xl ring-1 ring-white/15"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() =>
+                setLightboxIndex((prev) =>
+                  prev !== null && prev < activeGalleryPhotos.length - 1 ? prev + 1 : 0,
+                )
+              }
+              aria-label="Next photo"
+              className="absolute right-2 sm:right-4 z-10 flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-black/70 text-white backdrop-blur-sm hover:bg-black/90 hover:scale-105 transition-all shadow-2xl"
+            >
+              <ChevronRight className="h-6 w-6" />
+            </button>
+          </div>
+
+          {/* Lightbox Bottom Thumbnails & Hints */}
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex flex-col items-center gap-2 pt-2 border-t border-white/10 w-full max-w-4xl"
+          >
+            <div className="flex items-center gap-2">
+              {activeGalleryPhotos.map((photoUrl, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => setLightboxIndex(idx)}
+                  aria-label={`Jump to frame ${idx + 1}`}
+                  className={`h-11 w-11 overflow-hidden rounded-lg border-2 transition-all ${
+                    idx === lightboxIndex
+                      ? 'border-indigo-400 scale-110 ring-2 ring-indigo-400/50 shadow-lg'
+                      : 'border-white/20 opacity-60 hover:opacity-100'
+                  }`}
+                >
+                  <img
+                    src={photoUrl}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover"
+                  />
+                </button>
+              ))}
+            </div>
+            <p className="text-[11px] text-[#94A3B8]">
+              Use ← and → keys or click thumbnails to browse · Press Esc to close
+            </p>
+          </div>
+        </div>
+      )}
+    </>
   );
 }

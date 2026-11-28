@@ -11,6 +11,7 @@ import {
   generateDmReply,
   generateNextDayPulse,
   generatePostReactions,
+  generateThreadReply,
   setRuntimeApiKey,
 } from './lib/server/ai-engine';
 
@@ -100,6 +101,17 @@ async function bootstrap() {
       res.json(data);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to generate universe.';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/ai/thread-reply', async (req: Request, res: Response) => {
+    try {
+      setRuntimeApiKey(req.headers['x-gemini-api-key'] as string);
+      const data = await generateThreadReply(req.body);
+      res.json(data);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to generate thread reply.';
       res.status(500).json({ error: message });
     }
   });

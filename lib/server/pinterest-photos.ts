@@ -380,3 +380,18 @@ export async function fetchSingleInternetPhoto(
   if (results[0]?.url) return results[0].url;
   return pickBestCuratedScene(query, universeName, caption);
 }
+
+export async function fetchMultipleInternetPhotos(
+  query: string,
+  count = 5,
+  universeName = '',
+  caption = '',
+): Promise<string[]> {
+  const results = await searchInternetPhotos(query, Math.max(count * 2, 12), universeName, caption);
+  const urls: string[] = results.map((r) => r.url);
+  while (urls.length < count) {
+    urls.push(pickBestCuratedScene(query, universeName, caption));
+  }
+  return urls.slice(0, count);
+}
+
