@@ -340,15 +340,6 @@ export function getGameStateProgressScore(gs?: GameState | null): number {
     Array.isArray(gs.activityHistory) ? gs.activityHistory.length : 0,
   );
   const storiesCount = Array.isArray(gs.stories) ? gs.stories.length : 0;
-  const nonZeroRelationships = (gs.characters ?? []).reduce(
-    (sum, c) => sum + (c && !c.isNewsAccount && (Number(c.relationshipScore) || 0) > 0 ? 1 : 0),
-    0,
-  );
-  const thoughtsCount = (gs.characters ?? []).reduce(
-    (sum, c) => sum + (c && c.thoughtBubble ? 1 : 0),
-    0,
-  );
-
   return (
     dayScore +
     actScore +
@@ -357,9 +348,7 @@ export function getGameStateProgressScore(gs?: GameState | null): number {
     dmMessagesCount * 40 +
     postsCount * 25 +
     commentsCount * 10 +
-    storiesCount * 15 +
-    nonZeroRelationships * 5 +
-    thoughtsCount * 3
+    storiesCount * 15
   );
 }
 
@@ -585,10 +574,10 @@ export function mergeCloudAndLocalProfiles(
         cloudWonAnyProfile = true;
       } else if (localProgress > cloudProgress && localMs >= cloudMs - 60_000) {
         localWonAnyProfile = true;
-      } else if (cloudMs - localMs > 1000) {
+      } else if (cloudMs > localMs) {
         mergedMap.set(cp.id, cp);
         cloudWonAnyProfile = true;
-      } else if (localMs - cloudMs > 1000) {
+      } else if (localMs > cloudMs) {
         localWonAnyProfile = true;
       } else if (cloudProgress > localProgress) {
         mergedMap.set(cp.id, cp);

@@ -500,4 +500,82 @@ test('mergeCloudAndLocalProfiles syncs gameplay progress inside an existing prof
   );
 });
 
+test('mergeCloudAndLocalProfiles syncs character and bio (popisek) edits across devices on the same profile', async () => {
+  const { createProfileRecord, mergeCloudAndLocalProfiles } = await import('./google-drive-sync');
+
+  const gsDeviceB = makeMinimalGameState('2026-11-28T11:00:00.000Z');
+  gsDeviceB.characters = [
+    {
+      id: 'hp-draco',
+      name: 'Draco Malfoy',
+      handle: '@d_malfoy',
+      role: 'Slytherin Prince',
+      bio: 'Original bio on Device B.',
+      avatar: 'https://example.com/draco.jpg',
+      personality: 'Arrogant, sharp-tongued',
+      isNewsAccount: false,
+      followers: 4200,
+      reputation: 85,
+      relationshipScore: 20,
+      specialDynamic: 'Rivals',
+      dmFrequency: 'medium',
+    },
+  ];
+  const localProfileOnB = createProfileRecord(gsDeviceB, 'Hogwarts Main', 'prof-hogwarts');
+
+  // Device A edits character bio (popisek), name, role, bond dynamic, and player bio on the same Day 3
+  const gsDeviceAEdited = makeMinimalGameState('2026-11-28T11:00:15.000Z');
+  gsDeviceAEdited.player = {
+    ...gsDeviceAEdited.player,
+    bio: 'Updated player popisek from hosted app.',
+  };
+  gsDeviceAEdited.characters = [
+    {
+      ...gsDeviceB.characters[0],
+      name: 'Draco Lucius Malfoy',
+      bio: 'Nový upravený popisek postavy uložený na Drive.',
+      specialDynamic: 'Secret Crush',
+      relationshipScore: 0,
+      galleryPhotos: [
+        'https://example.com/g1.jpg',
+        'https://example.com/g2.jpg',
+        'https://example.com/g3.jpg',
+        'https://example.com/g4.jpg',
+        'https://example.com/g5.jpg',
+      ],
+    },
+  ];
+  const cloudProfileFromA = createProfileRecord(gsDeviceAEdited, 'Hogwarts Main', 'prof-hogwarts');
+
+  const mergedResult = mergeCloudAndLocalProfiles(
+    {
+      activeProfileId: 'prof-hogwarts',
+      profiles: [localProfileOnB],
+      deletedProfileIds: [],
+      updatedAt: '2026-11-28T11:00:00.000Z',
+    },
+    {
+      version: 2,
+      updatedAt: '2026-11-28T11:00:15.000Z',
+      activeProfileId: 'prof-hogwarts',
+      profiles: [cloudProfileFromA],
+      deletedProfileIds: [],
+      gameState: gsDeviceAEdited,
+      customUniverses: [],
+    },
+  );
+
+  assert.equal(mergedResult.switchedFromCloud, true);
+  const syncedProfile = mergedResult.merged.profiles.find((p) => p.id === 'prof-hogwarts');
+  assert.equal(syncedProfile?.gameState.player.bio, 'Updated player popisek from hosted app.');
+  assert.equal(syncedProfile?.gameState.characters[0]?.name, 'Draco Lucius Malfoy');
+  assert.equal(
+    syncedProfile?.gameState.characters[0]?.bio,
+    'Nový upravený popisek postavy uložený na Drive.',
+  );
+  assert.equal(syncedProfile?.gameState.characters[0]?.specialDynamic, 'Secret Crush');
+  assert.equal(syncedProfile?.gameState.characters[0]?.galleryPhotos?.[0], 'https://example.com/g1.jpg');
+});
+
+
 

@@ -1814,6 +1814,7 @@ export default function StatusPulseApp() {
       `Commented${replyToHandle ? ` to ${replyToHandle}` : ''}${image ? ' [with photo]' : ''}: "${text.slice(0, 90)}"`,
     );
 
+    pendingImmediateSyncRef.current = true;
     setGameState((prev) => {
       if (!prev) return prev;
       targetPost = prev.posts.find((p) => p.id === postId);
@@ -2701,14 +2702,22 @@ export default function StatusPulseApp() {
   );
 
   const handleUpdateCharacter = (updated: Character) => {
+    pendingImmediateSyncRef.current = true;
+    hasDirtyLocalChangesRef.current = true;
+    const nowIso = new Date().toISOString();
     setGameState((prev) => {
       if (!prev) return prev;
       if (updated.id === prev.player.id || updated.isPlayer) {
-        return { ...prev, player: { ...updated, isPlayer: true } };
+        return {
+          ...prev,
+          player: { ...updated, isPlayer: true },
+          updatedAt: nowIso,
+        };
       }
       return {
         ...prev,
         characters: prev.characters.map((c) => (c.id === updated.id ? updated : c)),
+        updatedAt: nowIso,
       };
     });
   };
@@ -2718,6 +2727,9 @@ export default function StatusPulseApp() {
     if (!target) return;
     const willBlock = !target.isBlocked;
 
+    pendingImmediateSyncRef.current = true;
+    hasDirtyLocalChangesRef.current = true;
+    const nowIso = new Date().toISOString();
     setGameState((prev) => {
       if (!prev) return prev;
       return {
@@ -2730,6 +2742,7 @@ export default function StatusPulseApp() {
               t.characterId === characterId ? { ...t, unreadCount: 0 } : t,
             )
           : prev.dmThreads,
+        updatedAt: nowIso,
       };
     });
 
@@ -2746,6 +2759,9 @@ export default function StatusPulseApp() {
     const target = gameState?.characters.find((c) => c.id === characterId);
     if (!target) return;
 
+    pendingImmediateSyncRef.current = true;
+    hasDirtyLocalChangesRef.current = true;
+    const nowIso = new Date().toISOString();
     setGameState((prev) => {
       if (!prev) return prev;
       return {
@@ -2753,6 +2769,7 @@ export default function StatusPulseApp() {
         characters: prev.characters.filter((c) => c.id !== characterId),
         dmThreads: prev.dmThreads.filter((t) => t.characterId !== characterId),
         stories: prev.stories.filter((s) => s.authorId !== characterId),
+        updatedAt: nowIso,
       };
     });
 
@@ -2771,9 +2788,16 @@ export default function StatusPulseApp() {
   };
 
   const handleAddCharacter = (newChar: Character) => {
+    pendingImmediateSyncRef.current = true;
+    hasDirtyLocalChangesRef.current = true;
+    const nowIso = new Date().toISOString();
     setGameState((prev) => {
       if (!prev) return prev;
-      return { ...prev, characters: [newChar, ...prev.characters] };
+      return {
+        ...prev,
+        characters: [newChar, ...prev.characters],
+        updatedAt: nowIso,
+      };
     });
     pushToast('Character Added', `${newChar.name} joined ${activeUniverse.name}.`, 'positive');
   };
