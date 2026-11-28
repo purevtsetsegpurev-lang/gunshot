@@ -1,12 +1,32 @@
-import type { GameMode, GameState, QuestItem, StoryAct, UniverseConfig } from '../types';
+import type { Character, GameMode, GameState, QuestItem, StoryAct, UniverseConfig } from '../types';
 import { makePortraitSvg } from '../avatars';
 import {
+  GOSSIP_GIRL_CHARACTER,
   HP_30_ACTS,
   HP_CHARACTERS,
   HP_CODEX_ENTRIES,
   HP_INITIAL_POSTS,
   HP_INITIAL_STORIES,
 } from './hp-story';
+
+export { GOSSIP_GIRL_CHARACTER };
+
+export function ensureGossipGirlInCharacters(characters: Character[]): Character[] {
+  const hasGossipGirl = characters.some(
+    (c) =>
+      c.id === GOSSIP_GIRL_CHARACTER.id ||
+      c.handle.trim().toLowerCase() === '@gossipgirl' ||
+      c.name.trim().toLowerCase() === 'gossip girl',
+  );
+  if (hasGossipGirl) return characters;
+  return [
+    ...characters,
+    {
+      ...GOSSIP_GIRL_CHARACTER,
+      relationshipScore: 0,
+    },
+  ];
+}
 
 function makeGenericActs(universeName: string, leadHook: string): StoryAct[] {
   const titles = [
@@ -804,7 +824,7 @@ export function createInitialGameState(params: {
     ],
   };
 
-  const characters = universe.characters.map((c) => ({
+  const characters = ensureGossipGirlInCharacters(universe.characters).map((c) => ({
     ...c,
     relationshipScore: 0,
     galleryPhotos:

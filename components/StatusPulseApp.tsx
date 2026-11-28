@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRightLeft,
+  BadgeCheck,
   CheckCircle2,
   Circle,
   TrendingUp,
@@ -11,6 +12,7 @@ import {
 } from 'lucide-react';
 import type {
   ActivityDraft,
+  ActivitySegment,
   AppNotification,
   Character,
   CompletedActivity,
@@ -23,14 +25,20 @@ import type {
   SaveProfile,
   UniverseConfig,
 } from '@/lib/types';
-import { PREBUILT_UNIVERSES, createInitialGameState } from '@/lib/data/universes';
+import {
+  PREBUILT_UNIVERSES,
+  createInitialGameState,
+  ensureGossipGirlInCharacters,
+} from '@/lib/data/universes';
 import { getApiHeaders } from '@/lib/api-client';
 import ApiKeySettingsModal from './ApiKeySettingsModal';
 import {
+  STANDARD_REPUTATION_TARGET,
   advanceQuestProgress,
   applyRelationshipPercentDelta,
   calculateRealisticFollowerGain,
   clampRelationshipPercentDelta,
+  clampReputation,
   formatCompactNumber,
   getDynamicEmoji,
   getRelationshipTierInfo,
@@ -103,7 +111,7 @@ function migrateSavedRun(raw: GameState): GameState {
               'https://i.pinimg.com/736x/f5/37/64/f537641d4ef73df08eefb55aaad6fede.jpg',
             ],
     },
-    characters: (raw.characters ?? []).map((c) => {
+    characters: ensureGossipGirlInCharacters(raw.characters ?? []).map((c) => {
       let nextRelScore = Number(c.relationshipScore) || 0;
       if ((raw.version ?? 1) < 4) {
         nextRelScore = 0;
@@ -1308,10 +1316,26 @@ export default function StatusPulseApp() {
     recentPlayerActionsRef.current = [summary, ...recentPlayerActionsRef.current].slice(0, 12);
   }, []);
 
-  // Publish Feed Post -> calls /api/ai/post-reactions
-  const handlePublishPost = async (content: string, image?: string) => {
+  // Publish Feed Post -> calls /api/ai/post-reactions (supports posting as Player OR anonymously as Gossip Girl)
+  const handlePublishPost = async (
+    content: string,
+    image?: string,
+    options?: { asGossipGirl?: boolean; leakHeadline?: string },
+  ) => {
     if (!gameState) return;
-    recordPlayerAction(`Published feed post: "${content.slice(0, 100)}"`);
+    const asGossipGirl = Boolean(options?.asGossipGirl);
+    const gossipGirlChar = gameState.characters.find(
+      (c) => c.id === 'hp-news-gossip-girl' || c.handle.toLowerCase() === '@gossipgirl',
+    );
+    const effectiveAsGossipGirl = asGossipGirl && Boolean(gossipGirlChar);
+    const leakHeadline =
+      options?.leakHeadline?.trim() || 'SPOTTED: Gossip Girl Exclusive Blast';
+
+    recordPlayerAction(
+      effectiveAsGossipGirl
+        ? `Secretly posted anonymous Gossip Girl blast (NPCs don't know it was ${gameState.player.name}): "${content.slice(0, 100)}"`
+        : `Published feed post: "${content.slice(0, 100)}"`,
+    );
     const currentAct = gameState.acts.find((a) => a.actNumber === gameState.currentActNumber);
     const res = await fetch('/api/ai/post-reactions', {
       method: 'POST',
@@ -1324,6 +1348,8 @@ export default function StatusPulseApp() {
         hasImage: Boolean(image),
         characters: gameState.characters,
         dayNumber: gameState.dayNumber,
+        postedAsGossipGirl: effectiveAsGossipGirl,
+        gossipHeadline: effectiveAsGossipGirl ? leakHeadline : undefined,
         currentActTitle:
           gameState.gameMode === 'goal' && currentAct
             ? `Act ${currentAct.actNumber}: ${currentAct.title}`
@@ -1339,19 +1365,25 @@ export default function StatusPulseApp() {
       typeof data.followerDelta === 'number'
         ? Math.max(85, Math.min(1850, data.followerDelta))
         : calculateRealisticFollowerGain({
-            currentFollowers: gameState.player.followers,
-            isScandal: false,
-            engagementQuality: 0.65,
+            currentFollowers: effectiveAsGossipGirl
+              ? (gossipGirlChar?.followers ?? 245000)
+              : gameState.player.followers,
+            isScandal: effectiveAsGossipGirl,
+            engagementQuality: 0.72,
           });
 
     const newPost: FeedPost = {
       id: `post-${Date.now()}`,
-      authorId: gameState.player.id,
+      authorId: effectiveAsGossipGirl && gossipGirlChar ? gossipGirlChar.id : gameState.player.id,
       content,
       image,
+      isLeak: effectiveAsGossipGirl ? true : undefined,
+      leakHeadline: effectiveAsGossipGirl ? leakHeadline : undefined,
       timestamp: 'Just now',
       dayNumber: gameState.dayNumber,
-      likes: Math.floor(45 + followerDelta * 0.25),
+      likes: effectiveAsGossipGirl
+        ? Math.floor(420 + Math.random() * 880)
+        : Math.floor(45 + followerDelta * 0.25),
       isLikedByPlayer: false,
       comments: data.comments ?? [],
       followerDelta,
@@ -1359,36 +1391,38 @@ export default function StatusPulseApp() {
 
     const newsWires = gameState.characters.filter((c) => c.isNewsAccount && !c.isBlocked);
     const fallbackWire = newsWires[0];
-    const extraLeakPost: FeedPost | null = data.newsLeak
-      ? {
-          id: `leak-${Date.now()}`,
-          authorId: data.newsLeak.authorId,
-          content: data.newsLeak.content,
-          isLeak: true,
-          leakHeadline: data.newsLeak.headline,
-          timestamp: 'Just now',
-          dayNumber: gameState.dayNumber,
-          likes: Math.floor(240 + Math.random() * 600),
-          isLikedByPlayer: false,
-          comments: data.newsLeak.comments ?? [],
-        }
-      : fallbackWire
+    const extraLeakPost: FeedPost | null = effectiveAsGossipGirl
+      ? null
+      : data.newsLeak
         ? {
-            id: `leak-auto-${Date.now()}`,
-            authorId: fallbackWire.id,
+            id: `leak-${Date.now()}`,
+            authorId: data.newsLeak.authorId,
+            content: data.newsLeak.content,
             isLeak: true,
-            leakHeadline: `CAMPUS WATCH: ${gameState.player.name} Draws Eyes Across ${activeUniverse.name}`,
-            content: `SPOTTED: ${gameState.player.name} (${gameState.player.handle}) just dropped a new update${image ? ' with photo evidence' : ''}: "${content.slice(0, 120)}". Half the corridors are already dissecting what this means.`,
+            leakHeadline: data.newsLeak.headline,
             timestamp: 'Just now',
             dayNumber: gameState.dayNumber,
-            likes: Math.floor(190 + Math.random() * 480),
+            likes: Math.floor(240 + Math.random() * 600),
             isLikedByPlayer: false,
-            comments: (data.comments ?? []).slice(0, 3).map((c: FeedPost['comments'][number], idx: number) => ({
-              ...c,
-              id: `auto-leak-cmt-${Date.now()}-${idx}`,
-            })),
+            comments: data.newsLeak.comments ?? [],
           }
-        : null;
+        : fallbackWire
+          ? {
+              id: `leak-auto-${Date.now()}`,
+              authorId: fallbackWire.id,
+              isLeak: true,
+              leakHeadline: `CAMPUS WATCH: ${gameState.player.name} Draws Eyes Across ${activeUniverse.name}`,
+              content: `SPOTTED: ${gameState.player.name} (${gameState.player.handle}) just dropped a new update${image ? ' with photo evidence' : ''}: "${content.slice(0, 120)}". Half the corridors are already dissecting what this means.`,
+              timestamp: 'Just now',
+              dayNumber: gameState.dayNumber,
+              likes: Math.floor(190 + Math.random() * 480),
+              isLikedByPlayer: false,
+              comments: (data.comments ?? []).slice(0, 3).map((c: FeedPost['comments'][number], idx: number) => ({
+                ...c,
+                id: `auto-leak-cmt-${Date.now()}-${idx}`,
+              })),
+            }
+          : null;
 
     pendingImmediateSyncRef.current = true;
     setGameState((prev) => {
@@ -1401,8 +1435,10 @@ export default function StatusPulseApp() {
       if (newPost.comments.length > 0) {
         newNotifs.push(
           makeNotification({
-            category: 'reply',
-            title: `${newPost.comments.length} new replies on your post`,
+            category: effectiveAsGossipGirl ? 'leak' : 'reply',
+            title: effectiveAsGossipGirl
+              ? `Gossip Girl Blast went viral (${newPost.comments.length} reactions)`
+              : `${newPost.comments.length} new replies on your post`,
             body: `"${newPost.comments[0].text}"`,
             dayNumber: prev.dayNumber,
             relatedCharacterId: newPost.comments[0].authorId,
@@ -1475,9 +1511,11 @@ export default function StatusPulseApp() {
       }
 
       const nextCharacters = prev.characters.map((c) => {
+        const isGgTarget =
+          effectiveAsGossipGirl && gossipGirlChar && c.id === gossipGirlChar.id;
         const deltaPct = relMap.get(c.id);
         const thought = thoughtMap.get(c.id);
-        if (!deltaPct && !thought) return c;
+        if (!deltaPct && !thought && !isGgTarget) return c;
         let nextScore = c.relationshipScore;
         if (deltaPct) {
           const applied = applyRelationshipPercentDelta(c.relationshipScore, deltaPct);
@@ -1487,7 +1525,7 @@ export default function StatusPulseApp() {
               makeNotification({
                 category: 'relationship',
                 title: `${c.name} ${applied.appliedPercentDelta > 0 ? `+${applied.appliedPercentDelta}%` : `${applied.appliedPercentDelta}%`} Friendship`,
-                body: `Reacted to your post. Friendship is now ${applied.nextPercent}%.`,
+                body: `Reacted to ${effectiveAsGossipGirl ? 'the Gossip Girl blast' : 'your post'}. Friendship is now ${applied.nextPercent}%.`,
                 dayNumber: prev.dayNumber,
                 relatedCharacterId: c.id,
                 relatedPostId: newPost.id,
@@ -1497,6 +1535,7 @@ export default function StatusPulseApp() {
         }
         return {
           ...c,
+          ...(isGgTarget ? { followers: c.followers + followerDelta } : {}),
           relationshipScore: nextScore,
           ...(thought ? { thoughtBubble: thought, thoughtUpdatedAt: thoughtTimestamp } : {}),
         };
@@ -1506,8 +1545,10 @@ export default function StatusPulseApp() {
         ...prev,
         player: {
           ...prev.player,
-          followers: prev.player.followers + followerDelta,
-          reputation: Math.max(0, Math.min(100, prev.player.reputation + (data.repDelta || 1))),
+          followers: effectiveAsGossipGirl
+            ? prev.player.followers
+            : prev.player.followers + followerDelta,
+          reputation: clampReputation(prev.player.reputation + (data.repDelta || 1)),
         },
         characters: nextCharacters,
         posts: nextPosts,
@@ -1516,6 +1557,14 @@ export default function StatusPulseApp() {
       };
       return applyQuestAction(updatedState, 'post');
     });
+
+    if (effectiveAsGossipGirl) {
+      pushToast(
+        'Gossip Girl Blast Sent',
+        'Published anonymously from @gossipgirl. NPCs are freaking out and have no idea it was you!',
+        'positive',
+      );
+    }
 
     if (data.proactiveDm?.characterId && data.proactiveDm?.text) {
       const sender = gameState.characters.find(
@@ -1532,8 +1581,13 @@ export default function StatusPulseApp() {
     attendeeIds: string[];
     timeSetting: string;
     prompt: string;
+    mode?: 'player' | 'surprise';
+    playerReaction?: string;
+    playerAction?: string;
+    playerDialogue?: string;
     revisionPrompt?: string;
     previousSummary?: string;
+    previousSegments?: ActivitySegment[];
   }): Promise<ActivityDraft> => {
     if (!gameState) throw new Error('No active game.');
     const attendees = gameState.characters.filter((c) => params.attendeeIds.includes(c.id));
@@ -1551,8 +1605,13 @@ export default function StatusPulseApp() {
         newsAccounts,
         timeSetting: params.timeSetting,
         prompt: params.prompt,
+        mode: params.mode,
+        playerReaction: params.playerReaction,
+        playerAction: params.playerAction,
+        playerDialogue: params.playerDialogue,
         revisionPrompt: params.revisionPrompt,
         previousSummary: params.previousSummary,
+        previousSegments: params.previousSegments,
         currentActTitle:
           gameState.gameMode === 'goal' && currentAct
             ? `Act ${currentAct.actNumber}: ${currentAct.title}`
@@ -1576,7 +1635,7 @@ export default function StatusPulseApp() {
       id: `act-${Date.now()}`,
       attendeeIds: params.attendeeIds,
       timeSetting: params.timeSetting,
-      prompt: params.prompt,
+      prompt: params.prompt.trim() || data.generatedPremise || data.summary || 'Surprise Encounter',
       segments: data.segments ?? [],
       summary: data.summary ?? '',
       repDelta: data.repDelta ?? 3,
@@ -1696,7 +1755,7 @@ export default function StatusPulseApp() {
         player: {
           ...prev.player,
           followers: prev.player.followers + leakFollowerGain,
-          reputation: Math.max(0, Math.min(100, prev.player.reputation + draft.repDelta)),
+          reputation: clampReputation(prev.player.reputation + draft.repDelta),
         },
         characters: nextCharacters,
         posts: [leakPost, ...prev.posts],
@@ -2831,21 +2890,21 @@ export default function StatusPulseApp() {
             {toasts.map((t) => (
               <div
                 key={t.id}
-                className={`rounded-xl border px-4 py-3 shadow-2xl ${
+                className={`rounded-2xl border px-4 py-3 shadow-2xl backdrop-blur-xl ${
                   t.tone === 'warning'
-                    ? 'border-rose-500/40 bg-[#1B1217] text-rose-100'
+                    ? 'border-rose-500/40 bg-rose-950/90 text-rose-100'
                     : t.tone === 'positive'
-                      ? 'border-emerald-500/40 bg-[#121917] text-[#FAF6F0]'
-                      : 'border-[#3D322B] bg-[#161210] text-[#FAF6F0]'
+                      ? 'border-emerald-500/40 bg-emerald-950/90 text-white'
+                      : 'border-white/[0.14] bg-zinc-900/95 text-white'
                 }`}
               >
                 <p className="text-xs font-bold">{t.title}</p>
-                <p className="mt-0.5 line-clamp-2 text-xs text-[#D6C9BA]">{t.detail}</p>
+                <p className="mt-0.5 line-clamp-2 text-xs text-zinc-300">{t.detail}</p>
                 {t.actionLabel && t.onAction && (
                   <button
                     type="button"
                     onClick={t.onAction}
-                    className="mt-2 inline-flex items-center rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-zinc-950 hover:bg-zinc-200"
+                    className="mt-2 inline-flex items-center rounded-full bg-white px-3 py-1 text-[11px] font-bold text-black hover:bg-zinc-200"
                   >
                     {t.actionLabel}
                   </button>
@@ -2871,7 +2930,7 @@ export default function StatusPulseApp() {
   const newsWires = gameState.characters.filter((c) => c.isNewsAccount && !c.isBlocked);
 
   return (
-    <div className="min-h-screen bg-[#080706] pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-8 text-[#FAF7F2]">
+    <div className="min-h-screen bg-black pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-8 text-zinc-50 selection:bg-sky-500/30 selection:text-sky-200">
       <TopNav
         activeTab={activeTab}
         onSelectTab={setActiveTab}
@@ -2905,19 +2964,19 @@ export default function StatusPulseApp() {
               key={t.id}
               className={`rounded-2xl border px-4 py-3 shadow-2xl backdrop-blur-xl ${
                 t.tone === 'warning'
-                  ? 'border-rose-500/40 bg-[#1B1217]/95 text-rose-100'
+                  ? 'border-rose-500/40 bg-rose-950/90 text-rose-100'
                   : t.tone === 'positive'
-                    ? 'border-emerald-500/40 bg-[#121917]/95 text-[#FAF7F2]'
-                    : 'border-white/[0.12] bg-[#120F0D]/95 text-[#FAF7F2]'
+                    ? 'border-emerald-500/40 bg-emerald-950/90 text-white'
+                    : 'border-white/[0.14] bg-zinc-900/95 text-white'
               }`}
             >
               <p className="text-xs font-bold">{t.title}</p>
-              <p className="mt-0.5 line-clamp-2 text-xs text-[#D6C9BA]">{t.detail}</p>
+              <p className="mt-0.5 line-clamp-2 text-xs text-zinc-300">{t.detail}</p>
               {t.actionLabel && t.onAction && (
                 <button
                   type="button"
                   onClick={t.onAction}
-                  className="mt-2 inline-flex items-center rounded-full bg-[#FAF7F2] px-3 py-1 text-[11px] font-bold text-[#080706] hover:bg-amber-300"
+                  className="mt-2 inline-flex items-center rounded-full bg-white px-3 py-1 text-[11px] font-bold text-black hover:bg-zinc-200"
                 >
                   {t.actionLabel}
                 </button>
@@ -2932,110 +2991,128 @@ export default function StatusPulseApp() {
           <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-12 items-start">
             {/* Left Sidebar: X / Instagram Web Profile Dock + Active Story Act Quests */}
             <aside className="hidden lg:block lg:col-span-3 lg:sticky lg:top-20 space-y-4">
-              <div className="rounded-2xl border border-white/[0.08] bg-[#0D0B09] p-5">
-                <button
-                  type="button"
-                  onClick={() => handleOpenAccount(gameState.player.id)}
-                  className="group flex w-full items-center gap-3 text-left"
-                >
-                  <AvatarImage
-                    src={gameState.player.avatar}
-                    name={gameState.player.name}
-                    sizeClass="h-12 w-12 ring-1 ring-white/[0.14]"
-                  />
-                  <div className="min-w-0">
-                    <p className="truncate text-[15px] font-bold text-[#FAF7F2] group-hover:underline">
-                      {gameState.player.name}
-                    </p>
-                    <p className="truncate text-xs text-[#8C7F73]">{gameState.player.handle}</p>
-                  </div>
-                </button>
-
-                <p className="mt-3 text-xs leading-relaxed text-[#D6C9BA]">
-                  {gameState.player.bio}
-                </p>
-
-                <div className="mt-4 grid grid-cols-2 gap-3 border-t border-white/[0.07] pt-3.5">
-                  <div>
-                    <p className="text-base font-bold text-[#FAF7F2] tabular-nums">
-                      {formatCompactNumber(gameState.player.followers)}
-                    </p>
-                    <p className="text-[11px] text-[#8C7F73]">Followers</p>
-                  </div>
-                  <div>
-                    <p className="text-base font-bold text-amber-300 tabular-nums">
-                      {gameState.player.reputation} / 100
-                    </p>
-                    <p className="text-[11px] text-[#8C7F73]">Reputation</p>
-                  </div>
-                </div>
-
-                {/* Sleek Reputation Progress Bar */}
-                <div className="mt-3">
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.07]">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-amber-500 via-amber-400 to-rose-400 transition-all"
-                      style={{ width: `${Math.max(4, Math.min(100, gameState.player.reputation))}%` }}
-                    />
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setProfileSwitcherOpen(true)}
-                  className="mt-4 flex w-full items-center justify-between gap-2 rounded-full border border-white/[0.09] bg-white/[0.03] px-3.5 py-2 text-xs font-semibold text-[#D6C9BA] transition-colors hover:border-amber-400/50 hover:bg-white/[0.06] hover:text-white"
-                >
-                  <span className="flex items-center gap-1.5 truncate">
-                    <ArrowRightLeft className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                    <span className="truncate">
-                      {effectiveProfileStore.profiles.find(
-                        (p) => p.id === effectiveProfileStore.activeProfileId,
-                      )?.name ?? gameState.player.name}
+              <div className="overflow-hidden rounded-2xl border border-white/[0.1] bg-[#09090B]">
+                <div className="h-14 bg-gradient-to-r from-sky-500/30 via-fuchsia-500/25 to-amber-500/20" />
+                <div className="px-5 pb-5">
+                  <div className="-mt-7 flex items-end justify-between">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenAccount(gameState.player.id)}
+                      className="inline-flex rounded-full bg-gradient-to-tr from-amber-400 via-rose-500 to-fuchsia-600 p-[2px] transition-transform hover:scale-105"
+                    >
+                      <span className="rounded-full bg-black p-[2px]">
+                        <AvatarImage
+                          src={gameState.player.avatar}
+                          name={gameState.player.name}
+                          sizeClass="h-12 w-12"
+                        />
+                      </span>
+                    </button>
+                    <span className="rounded-full border border-white/[0.12] bg-zinc-900 px-2.5 py-0.5 text-[11px] font-bold text-zinc-300 tabular-nums">
+                      Day {gameState.dayNumber}
                     </span>
-                  </span>
-                  <span className="shrink-0 text-[11px] font-bold text-amber-300 tabular-nums">
-                    Switch ({effectiveProfileStore.profiles.length})
-                  </span>
-                </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleOpenAccount(gameState.player.id)}
+                    className="group mt-2.5 block w-full text-left"
+                  >
+                    <p className="flex items-center gap-1 text-[15px] font-extrabold text-white group-hover:underline">
+                      <span className="truncate">{gameState.player.name}</span>
+                      <BadgeCheck className="h-4 w-4 shrink-0 fill-[#1D9BF0] text-black" />
+                    </p>
+                    <p className="truncate text-xs text-zinc-500">{gameState.player.handle}</p>
+                  </button>
+
+                  <p className="mt-2.5 text-xs leading-relaxed text-zinc-300">
+                    {gameState.player.bio}
+                  </p>
+
+                  <div className="mt-4 grid grid-cols-2 gap-3 border-t border-white/[0.08] pt-3.5">
+                    <div>
+                      <p className="text-base font-extrabold text-white tabular-nums">
+                        {formatCompactNumber(gameState.player.followers)}
+                      </p>
+                      <p className="text-[11px] text-zinc-500">Followers</p>
+                    </div>
+                    <div>
+                      <p className="text-base font-extrabold text-sky-400 tabular-nums">
+                        {gameState.player.reputation} / {STANDARD_REPUTATION_TARGET}
+                      </p>
+                      <p className="text-[11px] text-zinc-500">
+                        Reputation (Standard {STANDARD_REPUTATION_TARGET}+)
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Sleek Reputation Progress Bar */}
+                  <div className="mt-3">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-[#1D9BF0] via-fuchsia-500 to-rose-500 transition-all"
+                        style={{ width: `${Math.max(4, Math.min(100, gameState.player.reputation))}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setProfileSwitcherOpen(true)}
+                    className="mt-4 flex w-full items-center justify-between gap-2 rounded-full border border-white/[0.1] bg-zinc-900/90 px-3.5 py-2 text-xs font-semibold text-zinc-300 transition-colors hover:border-sky-400/60 hover:bg-zinc-800 hover:text-white"
+                  >
+                    <span className="flex items-center gap-1.5 truncate">
+                      <ArrowRightLeft className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+                      <span className="truncate">
+                        {effectiveProfileStore.profiles.find(
+                          (p) => p.id === effectiveProfileStore.activeProfileId,
+                        )?.name ?? gameState.player.name}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-[11px] font-bold text-sky-400 tabular-nums">
+                      Switch ({effectiveProfileStore.profiles.length})
+                    </span>
+                  </button>
+                </div>
               </div>
 
               {/* Active Act Tracker */}
               {gameState.gameMode === 'goal' && currentAct && (
-                <div className="rounded-2xl border border-white/[0.08] bg-[#0D0B09] p-5 space-y-3">
+                <div className="rounded-2xl border border-white/[0.1] bg-[#09090B] p-5 space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-amber-400 tabular-nums">
+                    <span className="rounded-full bg-sky-500/15 px-2.5 py-0.5 text-[11px] font-bold text-sky-400 tabular-nums">
                       Act {currentAct.actNumber} / {gameState.acts.length}
                     </span>
                     <button
                       type="button"
                       onClick={() => setActiveTab('story')}
-                      className="text-xs font-semibold text-[#FAF7F2] hover:underline"
+                      className="text-xs font-semibold text-zinc-300 hover:text-white hover:underline"
                     >
                       Open Arc
                     </button>
                   </div>
-                  <h2 className="text-sm font-bold text-[#FAF7F2]">{currentAct.title}</h2>
-                  <p className="text-xs leading-relaxed text-[#8C7F73] line-clamp-3">
+                  <h2 className="text-sm font-extrabold text-white">{currentAct.title}</h2>
+                  <p className="text-xs leading-relaxed text-zinc-400 line-clamp-3">
                     {currentAct.summary}
                   </p>
-                  <ul className="space-y-2 border-t border-white/[0.07] pt-3">
+                  <ul className="space-y-2 border-t border-white/[0.08] pt-3">
                     {currentAct.quests.map((q) => (
                       <li key={q.id} className="flex items-center justify-between gap-2 text-xs">
                         <span className="flex items-center gap-1.5 min-w-0">
                           {q.completed ? (
                             <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
                           ) : (
-                            <Circle className="h-3.5 w-3.5 shrink-0 text-[#6E6258]" />
+                            <Circle className="h-3.5 w-3.5 shrink-0 text-zinc-600" />
                           )}
                           <span
                             className={`truncate ${
-                              q.completed ? 'text-[#6E6258] line-through' : 'text-[#EFE8DF]'
+                              q.completed ? 'text-zinc-500 line-through' : 'text-zinc-200'
                             }`}
                           >
                             {q.label}
                           </span>
                         </span>
-                        <span className="font-semibold text-[#8C7F73] tabular-nums shrink-0">
+                        <span className="font-semibold text-zinc-400 tabular-nums shrink-0">
                           {q.currentCount}/{q.targetCount}
                         </span>
                       </li>
@@ -3046,9 +3123,9 @@ export default function StatusPulseApp() {
             </aside>
 
             {/* Center Timeline Column (X / Instagram Web Hairline Stream) */}
-            <div className="lg:col-span-6 overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0B0908]">
+            <div className="lg:col-span-6 overflow-hidden rounded-2xl border border-white/[0.1] bg-black">
               {/* Compact Mobile Player Stats & Act Strip (shown below lg where sidebars hide) */}
-              <div className="border-b border-white/[0.08] bg-[#0D0B09] p-3.5 lg:hidden space-y-2.5">
+              <div className="border-b border-white/[0.1] bg-[#09090B] p-3.5 lg:hidden space-y-2.5">
                 <div className="flex items-center justify-between gap-3">
                   <button
                     type="button"
@@ -3058,13 +3135,14 @@ export default function StatusPulseApp() {
                     <AvatarImage
                       src={gameState.player.avatar}
                       name={gameState.player.name}
-                      sizeClass="h-10 w-10 ring-1 ring-white/[0.14] shrink-0"
+                      sizeClass="h-10 w-10 ring-1 ring-white/[0.2] shrink-0"
                     />
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-bold text-[#FAF7F2]">
-                        {gameState.player.name}
+                      <p className="flex items-center gap-1 truncate text-sm font-bold text-white">
+                        <span className="truncate">{gameState.player.name}</span>
+                        <BadgeCheck className="h-3.5 w-3.5 shrink-0 fill-[#1D9BF0] text-black" />
                       </p>
-                      <p className="truncate text-[11px] text-[#8C7F73]">
+                      <p className="truncate text-[11px] text-zinc-500">
                         {gameState.player.handle} · Day {gameState.dayNumber}
                       </p>
                     </div>
@@ -3072,23 +3150,23 @@ export default function StatusPulseApp() {
 
                   <div className="flex items-center gap-3 shrink-0 text-right tabular-nums">
                     <div>
-                      <p className="text-sm font-bold text-[#FAF7F2]">
+                      <p className="text-sm font-bold text-white">
                         {formatCompactNumber(gameState.player.followers)}
                       </p>
-                      <p className="text-[10px] text-[#8C7F73]">Followers</p>
+                      <p className="text-[10px] text-zinc-500">Followers</p>
                     </div>
                     <div>
-                      <p className="text-sm font-bold text-amber-300">
-                        {gameState.player.reputation}
+                      <p className="text-sm font-bold text-sky-400">
+                        {gameState.player.reputation} / {STANDARD_REPUTATION_TARGET}
                       </p>
-                      <p className="text-[10px] text-[#8C7F73]">Rep</p>
+                      <p className="text-[10px] text-zinc-500">Rep (100+)</p>
                     </div>
                   </div>
                 </div>
 
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.07]">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-amber-500 via-amber-400 to-rose-400 transition-all"
+                    className="h-full rounded-full bg-gradient-to-r from-[#1D9BF0] via-fuchsia-500 to-rose-500 transition-all"
                     style={{ width: `${Math.max(4, Math.min(100, gameState.player.reputation))}%` }}
                   />
                 </div>
@@ -3097,24 +3175,24 @@ export default function StatusPulseApp() {
                   <button
                     type="button"
                     onClick={() => setActiveTab('story')}
-                    className="flex w-full items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-2 text-left transition-colors hover:border-amber-400/50"
+                    className="flex w-full items-center justify-between gap-2 rounded-xl border border-white/[0.1] bg-zinc-900/80 px-3 py-2 text-left transition-colors hover:border-sky-400/50"
                   >
-                    <span className="min-w-0 truncate text-xs font-semibold text-[#EFE8DF]">
-                      <span className="text-amber-400">
+                    <span className="min-w-0 truncate text-xs font-semibold text-zinc-200">
+                      <span className="text-sky-400">
                         Act {currentAct.actNumber}/{gameState.acts.length}:
                       </span>{' '}
                       {currentAct.title}
                     </span>
-                    <span className="shrink-0 text-[11px] font-bold text-amber-300 tabular-nums">
+                    <span className="shrink-0 text-[11px] font-bold text-sky-400 tabular-nums">
                       {currentAct.quests.filter((q) => q.completed).length}/{currentAct.quests.length} · Open Arc
                     </span>
                   </button>
                 )}
 
                 <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px]">
-                  <span className="truncate text-[#8C7F73]">
+                  <span className="truncate text-zinc-500">
                     Profile:{' '}
-                    <span className="font-semibold text-[#EFE8DF]">
+                    <span className="font-semibold text-zinc-200">
                       {effectiveProfileStore.profiles.find(
                         (p) => p.id === effectiveProfileStore.activeProfileId,
                       )?.name ?? gameState.player.name}
@@ -3123,7 +3201,7 @@ export default function StatusPulseApp() {
                   <button
                     type="button"
                     onClick={() => setProfileSwitcherOpen(true)}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/[0.1] bg-white/[0.04] px-2.5 py-1 text-[11px] font-semibold text-amber-300 hover:border-amber-400/60 tabular-nums"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/[0.12] bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-sky-400 hover:border-sky-400/60 tabular-nums"
                   >
                     <ArrowRightLeft className="h-3 w-3" />
                     <span>Switch ({effectiveProfileStore.profiles.length})</span>
@@ -3152,11 +3230,14 @@ export default function StatusPulseApp() {
                 onOpenAccount={handleOpenAccount}
               />
 
-              {/* Flush X-style Live Timeline Pulse Bar */}
-              <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] bg-[#0E0C0A] px-3.5 py-2.5 sm:px-5">
+              {/* Flush X-style For You / Live Timeline Pulse Bar */}
+              <div className="flex items-center justify-between gap-3 border-b border-white/[0.1] bg-[#09090B] px-3.5 py-2.5 sm:px-5">
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-bold text-[#FAF7F2]">Live Internet Pulse</p>
-                  <p className="line-clamp-1 text-[11px] text-[#8C7F73]">
+                  <div className="flex items-center gap-2">
+                    <span className="h-2 w-2 rounded-full bg-[#1D9BF0]" />
+                    <p className="text-xs font-extrabold text-white">For You · Live Internet Pulse</p>
+                  </div>
+                  <p className="line-clamp-1 text-[11px] text-zinc-400">
                     Trigger autonomous NPC posts, replies to News Wires, and banter now.
                   </p>
                 </div>
@@ -3164,9 +3245,9 @@ export default function StatusPulseApp() {
                   type="button"
                   disabled={isPulsingLive}
                   onClick={handleSimulateLivePulse}
-                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-400/10 px-3.5 py-1.5 text-xs font-bold text-amber-300 transition-colors hover:bg-amber-400/20 disabled:opacity-50 whitespace-nowrap shrink-0"
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-sky-400/40 bg-sky-500/15 px-3.5 py-1.5 text-xs font-bold text-sky-300 transition-colors hover:bg-sky-500/25 disabled:opacity-50 whitespace-nowrap shrink-0"
                 >
-                  <Zap className="h-3.5 w-3.5 text-amber-400" />
+                  <Zap className="h-3.5 w-3.5 text-sky-400" />
                   <span>{isPulsingLive ? 'Simulating...' : 'Live Pulse'}</span>
                 </button>
               </div>
@@ -3191,10 +3272,10 @@ export default function StatusPulseApp() {
             {/* Right Sidebar: X / Instagram Discovery Panel (Anonymous Wires & Cast Pulse) */}
             <aside className="hidden lg:block lg:col-span-3 lg:sticky lg:top-20 space-y-4">
               {newsWires.length > 0 && (
-                <div className="rounded-2xl border border-white/[0.08] bg-[#0D0B09] p-4 space-y-3">
+                <div className="rounded-2xl border border-white/[0.1] bg-[#09090B] p-4 space-y-3">
                   <div className="flex items-center gap-2 px-1">
-                    <TrendingUp className="h-4 w-4 text-amber-400" />
-                    <h2 className="text-sm font-bold tracking-tight text-[#FAF7F2]">Anonymous Wires</h2>
+                    <TrendingUp className="h-4 w-4 text-rose-500" />
+                    <h2 className="text-sm font-extrabold tracking-tight text-white">Anonymous Wires</h2>
                   </div>
                   <div className="space-y-1">
                     {newsWires.map((wire) => (
@@ -3207,11 +3288,14 @@ export default function StatusPulseApp() {
                         <AvatarImage
                           src={wire.avatar}
                           name={wire.name}
-                          sizeClass="h-9 w-9 ring-1 ring-amber-400/40"
+                          sizeClass="h-9 w-9 ring-2 ring-rose-500/60"
                         />
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-xs font-bold text-[#FAF7F2]">{wire.name}</p>
-                          <p className="truncate text-[11px] text-[#8C7F73] tabular-nums">
+                          <p className="flex items-center gap-1 truncate text-xs font-bold text-white">
+                            <span className="truncate">{wire.name}</span>
+                            <BadgeCheck className="h-3.5 w-3.5 shrink-0 fill-amber-400 text-black" />
+                          </p>
+                          <p className="truncate text-[11px] text-zinc-500 tabular-nums">
                             {wire.handle} · {formatCompactNumber(wire.followers)}
                           </p>
                         </div>
@@ -3221,16 +3305,16 @@ export default function StatusPulseApp() {
                 </div>
               )}
 
-              <div className="rounded-2xl border border-white/[0.08] bg-[#0D0B09] p-4 space-y-3">
+              <div className="rounded-2xl border border-white/[0.1] bg-[#09090B] p-4 space-y-3">
                 <div className="flex items-center justify-between px-1">
                   <div className="flex items-center gap-2">
-                    <Users className="h-4 w-4 text-amber-400" />
-                    <h2 className="text-sm font-bold tracking-tight text-[#FAF7F2]">Cast Pulse</h2>
+                    <Users className="h-4 w-4 text-sky-400" />
+                    <h2 className="text-sm font-extrabold tracking-tight text-white">Cast Pulse</h2>
                   </div>
                   <button
                     type="button"
                     onClick={() => setActiveTab('cast')}
-                    className="text-xs font-semibold text-amber-400 hover:underline tabular-nums"
+                    className="text-xs font-semibold text-sky-400 hover:underline tabular-nums"
                   >
                     See all ({nonNewsRoster.length})
                   </button>
@@ -3250,17 +3334,20 @@ export default function StatusPulseApp() {
                           <AvatarImage
                             src={char.avatar}
                             name={char.name}
-                            sizeClass="h-8 w-8 ring-1 ring-white/[0.1]"
+                            sizeClass="h-8 w-8 ring-1 ring-white/[0.15]"
                           />
                           <div className="min-w-0">
-                            <p className="truncate text-xs font-bold text-[#FAF7F2]">{char.name}</p>
-                            <p className="truncate text-[11px] text-[#8C7F73]">
+                            <p className="flex items-center gap-1 truncate text-xs font-bold text-white">
+                              <span className="truncate">{char.name}</span>
+                              <BadgeCheck className="h-3.5 w-3.5 shrink-0 fill-[#1D9BF0] text-black" />
+                            </p>
+                            <p className="truncate text-[11px] text-zinc-500">
                               {getDynamicEmoji(char.specialDynamic)} {char.specialDynamic} ·{' '}
                               🤝 {tier.tierLabel}
                             </p>
                           </div>
                         </div>
-                        <span className="text-xs font-bold text-[#D6C9BA] tabular-nums shrink-0">
+                        <span className="rounded-full bg-zinc-900 px-2 py-0.5 text-[11px] font-bold text-zinc-300 tabular-nums shrink-0 border border-white/[0.08]">
                           {tier.friendshipPercent}%
                         </span>
                       </button>
@@ -3360,6 +3447,13 @@ export default function StatusPulseApp() {
           onToggleBlock={handleToggleBlockCharacter}
           onDeleteCharacter={handleDeleteCharacter}
           onOpenProfiles={() => setProfileSwitcherOpen(true)}
+          onPublishGossipGirlPost={async (content, headline, image) => {
+            await handlePublishPost(content, image, {
+              asGossipGirl: true,
+              leakHeadline: headline,
+            });
+            setActiveTab('feed');
+          }}
         />
       )}
 

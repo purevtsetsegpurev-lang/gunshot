@@ -1218,9 +1218,28 @@ const STUDENT_SEEDS: StudentSeed[] = [
   },
 ];
 
+export const GOSSIP_GIRL_CHARACTER: Character = {
+  id: 'hp-news-gossip-girl',
+  name: 'Gossip Girl',
+  handle: '@gossipgirl',
+  role: 'Anonymous Gossip Blast',
+  bio: 'Spotted: Your one and only source into the scandalous lives of campus elite. Send your tips & receipts. You know you love me. XOXO, Gossip Girl.',
+  avatar: makePortraitSvg('GG', '#09090B', '#000000', '#F472B6'),
+  personality:
+    'Iconic, omniscient, razor-sharp anonymous gossip narrator ("Spotted...", "Word on the corridor is...", "You know you love me. XOXO, Gossip Girl."). Tracks every single move the player makes across campus, DMs, comments, and secret activities.',
+  isNewsAccount: true,
+  followers: 245000,
+  reputation: 100,
+  relationshipScore: 0,
+  specialDynamic: 'Frenemies',
+  dmFrequency: 'low',
+  faction: 'School Newspaper',
+};
+
 export const HP_CHARACTERS: Character[] = [
   ...STUDENT_SEEDS.map(makeStudent),
-  // --- 2 ANONYMOUS STUDENT SCHOOL NEWSPAPERS ---
+  // --- 3 ANONYMOUS STUDENT GOSSIP & SCHOOL NEWSPAPER ACCOUNTS ---
+  GOSSIP_GIRL_CHARACTER,
   {
     id: 'hp-news-tea',
     name: 'Hogwarts Tea',

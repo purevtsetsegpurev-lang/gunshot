@@ -7,6 +7,16 @@ import type {
 } from './types';
 
 export const MAX_RELATIONSHIP_PERCENT_DELTA = 3;
+export const STANDARD_REPUTATION_TARGET = 100;
+
+/**
+ * Reputation has a floor of 0 and NO upper cap at 100.
+ * 100 is the standard target benchmark players strive for, and reputation can exceed 100.
+ */
+export function clampReputation(reputation: number): number {
+  if (!Number.isFinite(reputation)) return 0;
+  return Math.max(0, Math.round(reputation));
+}
 
 export const RELATIONSHIP_TIERS = [
   { min: 0, label: 'Stranger', emoji: '👋' },
@@ -297,7 +307,49 @@ export function advanceQuestProgress(
   };
 }
 
-export function parseActivitySegments(raw: unknown): ActivitySegment[] {
+function isPlayerSpeaker(
+  speakerId: string | undefined,
+  speakerName: string | undefined,
+  playerInfo?: { id?: string; name?: string; handle?: string },
+): boolean {
+  const normId = (speakerId ?? '').trim().toLowerCase();
+  const normName = (speakerName ?? '').trim().toLowerCase();
+
+  if (normId === 'player' || (playerInfo?.id && normId === playerInfo.id.trim().toLowerCase())) {
+    return true;
+  }
+  if (normName === 'you' || normName === 'player' || normName === 'protagonist') {
+    return true;
+  }
+  if (playerInfo?.name) {
+    const fullPlayerName = playerInfo.name.trim().toLowerCase();
+    const firstPlayerName = fullPlayerName.split(/\s+/)[0];
+    if (
+      normName === fullPlayerName ||
+      (firstPlayerName.length >= 2 && normName === firstPlayerName)
+    ) {
+      return true;
+    }
+  }
+  if (playerInfo?.handle) {
+    const cleanHandle = playerInfo.handle.trim().toLowerCase().replace(/^@/, '');
+    const cleanSpeaker = normName.replace(/^@/, '');
+    if (cleanHandle && cleanSpeaker === cleanHandle) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Parses activity scene segments. By default, unprompted AI-generated dialogue for the player
+ * is converted into narration (player plays as themselves without auto-scripted dialogue),
+ * unless allowPlayerDialogue is true (when the player explicitly wrote/altered what their character says).
+ */
+export function parseActivitySegments(
+  raw: unknown,
+  playerInfo?: { id?: string; name?: string; handle?: string; allowPlayerDialogue?: boolean },
+): ActivitySegment[] {
   if (!Array.isArray(raw)) return [];
   const result: ActivitySegment[] = [];
   for (const item of raw) {
@@ -305,7 +357,7 @@ export function parseActivitySegments(raw: unknown): ActivitySegment[] {
     const record = item as Record<string, unknown>;
     const text = typeof record.text === 'string' ? record.text.trim() : '';
     if (!text) continue;
-    const type = record.type === 'dialogue' ? 'dialogue' : 'narration';
+    const rawType = record.type === 'dialogue' ? 'dialogue' : 'narration';
     const speakerName =
       typeof record.speakerName === 'string' && record.speakerName.trim()
         ? record.speakerName.trim()
@@ -314,10 +366,28 @@ export function parseActivitySegments(raw: unknown): ActivitySegment[] {
       typeof record.speakerId === 'string' && record.speakerId.trim()
         ? record.speakerId.trim()
         : undefined;
+
+    if (rawType === 'dialogue' && isPlayerSpeaker(speakerId, speakerName, playerInfo)) {
+      if (playerInfo?.allowPlayerDialogue) {
+        result.push({
+          type: 'dialogue',
+          speakerName: playerInfo.name || speakerName || 'You',
+          speakerId: playerInfo.id || speakerId || 'player',
+          text,
+        });
+      } else {
+        result.push({
+          type: 'narration',
+          text,
+        });
+      }
+      continue;
+    }
+
     result.push({
-      type,
-      speakerName,
-      speakerId,
+      type: rawType,
+      speakerName: rawType === 'dialogue' ? speakerName : undefined,
+      speakerId: rawType === 'dialogue' ? speakerId : undefined,
       text,
     });
   }
@@ -377,4 +447,3 @@ export function getCommentThreadSlice<T>(
     nextBatchSize: Math.min(batchSize, remainingCount),
   };
 }
-

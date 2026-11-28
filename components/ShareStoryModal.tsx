@@ -93,16 +93,16 @@ export default function ShareStoryModal({
       role="dialog"
       aria-modal="true"
       aria-label="Share a Story"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md"
     >
-      <div className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-[#2E2621] bg-[#161210] p-6 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-[#2E2621] pb-4 shrink-0">
-          <h2 className="text-lg font-bold text-[#FAF6F0]">Share Story</h2>
+      <div className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-3xl border border-white/[0.12] bg-[#09090B] p-6 shadow-2xl">
+        <div className="flex items-center justify-between border-b border-white/[0.08] pb-4 shrink-0">
+          <h2 className="text-lg font-bold text-white">Share Story</h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close share story modal"
-            className="flex h-10 w-10 items-center justify-center rounded-lg text-[#A89B8E] hover:bg-[#201A16] hover:text-white"
+            className="flex h-9 w-9 items-center justify-center rounded-full text-zinc-400 hover:bg-zinc-900 hover:text-white transition-colors"
           >
             <X className="h-5 w-5" />
           </button>
@@ -111,7 +111,7 @@ export default function ShareStoryModal({
         <form onSubmit={handleSubmit} className="mt-4 flex-1 space-y-4 overflow-y-auto pr-0.5">
           {/* Scene Presets */}
           <div>
-            <p className="mb-2 text-xs font-semibold text-[#A89B8E]">Scene Presets</p>
+            <p className="mb-2 text-xs font-semibold text-zinc-400">Scene Presets</p>
             <div className="grid grid-cols-3 gap-2">
               {presets.map((preset) => (
                 <button
@@ -124,10 +124,10 @@ export default function ShareStoryModal({
                     }
                     setError('');
                   }}
-                  className={`overflow-hidden rounded-xl border text-left transition-all ${
+                  className={`overflow-hidden rounded-2xl border text-left transition-all ${
                     selectedImage === preset.image
-                      ? 'border-amber-400 ring-2 ring-amber-400'
-                      : 'border-[#2E2621] hover:border-[#524339]'
+                      ? 'border-sky-400 ring-2 ring-sky-400'
+                      : 'border-white/[0.1] hover:border-white/25'
                   }`}
                 >
                   <img
@@ -136,7 +136,7 @@ export default function ShareStoryModal({
                     referrerPolicy="no-referrer"
                     className="h-16 w-full object-cover"
                   />
-                  <span className="block truncate bg-[#201A16] px-2 py-1 text-[11px] font-medium text-[#FAF6F0]">
+                  <span className="block truncate bg-zinc-900 px-2 py-1 text-[11px] font-medium text-white">
                     {preset.label}
                   </span>
                 </button>
@@ -145,11 +145,11 @@ export default function ShareStoryModal({
           </div>
 
           {/* Search Pinterest & Internet Photos */}
-          <div className="space-y-2 rounded-xl border border-[#2E2621] bg-[#100D0B] p-3">
-            <p className="text-xs font-semibold text-[#D6C9BA]">Find on Pinterest &amp; Internet</p>
+          <div className="space-y-2 rounded-2xl border border-white/[0.1] bg-black p-3">
+            <p className="text-xs font-semibold text-zinc-300">Find on Pinterest &amp; Internet</p>
             <div className="flex gap-1.5">
               <div className="relative flex-1">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#786B5E]" />
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
                 <input
                   type="text"
                   value={photoQuery}
@@ -162,14 +162,14 @@ export default function ShareStoryModal({
                   }}
                   placeholder="e.g. rainy castle window, starry tower..."
                   aria-label="Search Pinterest story photos"
-                  className="w-full rounded-lg border border-[#3D322B] bg-[#161210] py-1.5 pl-8 pr-3 text-xs text-[#FAF6F0] placeholder:text-[#786B5E] focus:border-amber-400 focus:outline-none"
+                  className="w-full rounded-xl border border-white/[0.12] bg-[#09090B] py-1.5 pl-8 pr-3 text-xs text-white placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
                 />
               </div>
               <button
                 type="button"
                 disabled={searching}
                 onClick={handleSearchPhotos}
-                className="rounded-lg bg-white px-3.5 py-1.5 text-xs font-bold text-zinc-950 hover:bg-zinc-200 disabled:opacity-50 whitespace-nowrap"
+                className="rounded-xl bg-[#1D9BF0] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-sky-500 disabled:opacity-50 whitespace-nowrap transition-colors"
               >
                 {searching ? 'Searching...' : 'Search'}
               </button>
@@ -184,10 +184,10 @@ export default function ShareStoryModal({
                       setSelectedImage(item.url);
                       setError('');
                     }}
-                    className={`relative overflow-hidden rounded-lg border transition-all ${
+                    className={`relative overflow-hidden rounded-xl border transition-all ${
                       selectedImage === item.url
-                        ? 'border-amber-400 ring-2 ring-amber-400'
-                        : 'border-[#2E2621] hover:border-[#524339]'
+                        ? 'border-sky-400 ring-2 ring-sky-400'
+                        : 'border-white/[0.1] hover:border-white/25'
                     }`}
                   >
                     <img
@@ -210,8 +210,8 @@ export default function ShareStoryModal({
 
           {/* Local Upload & Custom URL */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <label className="flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#3D322B] bg-[#201A16] px-3 py-2 text-xs font-semibold text-[#FAF6F0] hover:border-[#524339]">
-              <ImagePlus className="h-4 w-4" />
+            <label className="flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-2xl border border-white/[0.12] bg-zinc-900 px-3 py-2 text-xs font-semibold text-white hover:bg-zinc-800 transition-colors">
+              <ImagePlus className="h-4 w-4 text-sky-400" />
               <span>Upload Photo</span>
               <input
                 type="file"
@@ -226,12 +226,12 @@ export default function ShareStoryModal({
                 value={customUrl}
                 onChange={(e) => setCustomUrl(e.target.value)}
                 placeholder="Or paste image URL..."
-                className="min-w-0 flex-1 rounded-xl border border-[#3D322B] bg-[#100D0B] px-3 py-2 text-xs text-[#FAF6F0] placeholder:text-[#786B5E] focus:border-amber-400 focus:outline-none"
+                className="min-w-0 flex-1 rounded-2xl border border-white/[0.12] bg-black px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
               />
               <button
                 type="button"
                 onClick={handleApplyUrl}
-                className="rounded-xl border border-[#3D322B] bg-[#201A16] px-3 py-2 text-xs font-semibold text-[#FAF6F0] hover:border-[#524339]"
+                className="rounded-2xl border border-white/[0.12] bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-zinc-800 transition-colors"
               >
                 Use
               </button>
@@ -240,7 +240,7 @@ export default function ShareStoryModal({
 
           {/* Preview */}
           {selectedImage && (
-            <div className="overflow-hidden rounded-xl border border-[#2E2621] bg-[#0C0A09]">
+            <div className="overflow-hidden rounded-2xl border border-white/[0.1] bg-black">
               <img
                 src={selectedImage}
                 alt="Story preview"
@@ -252,7 +252,7 @@ export default function ShareStoryModal({
 
           {/* Caption */}
           <div>
-            <label htmlFor="story-caption" className="mb-1.5 block text-xs font-semibold text-[#D6C9BA]">
+            <label htmlFor="story-caption" className="mb-1.5 block text-xs font-semibold text-zinc-300">
               Story Caption
             </label>
             <input
@@ -261,7 +261,7 @@ export default function ShareStoryModal({
               value={caption}
               onChange={(e) => setCaption(e.target.value)}
               placeholder="What's happening right now?"
-              className="w-full rounded-xl border border-[#3D322B] bg-[#100D0B] px-3.5 py-2.5 text-sm text-[#FAF6F0] placeholder:text-[#786B5E] focus:border-amber-400 focus:outline-none"
+              className="w-full rounded-2xl border border-white/[0.12] bg-black px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
             />
           </div>
 
@@ -271,13 +271,13 @@ export default function ShareStoryModal({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[44px] rounded-xl border border-[#3D322B] px-4 py-2 text-sm font-semibold text-[#D6C9BA] hover:bg-[#201A16]"
+              className="min-h-[44px] rounded-full border border-white/[0.14] px-5 py-2 text-sm font-semibold text-zinc-300 hover:bg-zinc-900 transition-colors"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="min-h-[44px] rounded-xl bg-white px-5 py-2 text-sm font-bold text-zinc-950 hover:bg-zinc-200"
+              className="min-h-[44px] rounded-full bg-[#1D9BF0] px-6 py-2 text-sm font-bold text-white hover:bg-sky-500 transition-colors"
             >
               Share Story
             </button>

@@ -100,9 +100,9 @@ export default function CreateUniverseModal({
               .map((p) => p[0])
               .join('')
               .slice(0, 2),
-            c.isNewsAccount ? '#100D0B' : '#261F1A',
-            '#100D0B',
-            c.isNewsAccount ? '#FBBF24' : '#FB923C',
+            '#09090B',
+            '#000000',
+            c.isNewsAccount ? '#FBBF24' : '#1D9BF0',
           ),
           personality: c.personality,
           isNewsAccount: Boolean(c.isNewsAccount),
@@ -143,7 +143,7 @@ export default function CreateUniverseModal({
               handle: '@morgan.vale',
               role: 'Reigning Scene Icon',
               bio: 'never off the clock, never off the trending tab.',
-              avatar: makePortraitSvg('MV', '#2B1F12', '#0C0A09', '#F472B6'),
+              avatar: makePortraitSvg('MV', '#09090B', '#000000', '#F472B6'),
               personality: 'Sharp, ambitious, fiercely competitive, secretly curious about you.',
               isNewsAccount: false,
               followers: 48200,
@@ -158,7 +158,7 @@ export default function CreateUniverseModal({
               handle: '@riley.brooks',
               role: 'Confidant & Insider',
               bio: 'keep your notifications on.',
-              avatar: makePortraitSvg('RB', '#064E3B', '#0C0A09', '#34D399'),
+              avatar: makePortraitSvg('RB', '#09090B', '#000000', '#34D399'),
               personality: 'Warm, quick-witted, loyal ally who always knows who is plotting what.',
               isNewsAccount: false,
               followers: 21500,
@@ -173,7 +173,7 @@ export default function CreateUniverseModal({
               handle: '@scenepulse',
               role: 'Anonymous Leak Account',
               bio: 'Anonymous tips and breaking scene leaks.',
-              avatar: makePortraitSvg('SP', '#100D0B', '#3D322B', '#FBBF24'),
+              avatar: makePortraitSvg('SP', '#09090B', '#000000', '#FBBF24'),
               personality: 'Fast-breaking anonymous gossip wire amplifying every rumor.',
               isNewsAccount: true,
               followers: 95000,
@@ -191,7 +191,7 @@ export default function CreateUniverseModal({
       name: name.trim(),
       tagline: tagline.trim(),
       setting: setting.trim(),
-      aestheticAccent: '#2B1F12',
+      aestheticAccent: '#09090B',
       themeDescription: themeDescription.trim() || tagline.trim(),
       defaultPlayerName: playerName.trim() || 'Jordan Cross',
       defaultPlayerHandle: playerHandle.trim() || '@jordan.cross',
@@ -235,24 +235,24 @@ export default function CreateUniverseModal({
       role="dialog"
       aria-modal="true"
       aria-label="Create Custom Universe"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md"
     >
-      <div className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-[#2E2621] bg-[#161210] shadow-2xl">
-        <div className="flex items-center justify-between border-b border-[#2E2621] px-6 py-4">
-          <h2 className="text-base font-bold text-[#FAF6F0]">Create Universe</h2>
+      <div className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-3xl border border-white/[0.12] bg-[#09090B] shadow-2xl">
+        <div className="flex items-center justify-between border-b border-white/[0.08] px-6 py-4">
+          <h2 className="text-base font-bold text-white">Create Universe</h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close create universe modal"
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-[#A89B8E] hover:bg-[#201A16] hover:text-white"
+            className="flex h-9 w-9 items-center justify-center rounded-full text-zinc-400 hover:bg-zinc-900 hover:text-white transition-colors"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="flex-1 space-y-4 overflow-y-auto p-6">
-          <div className="rounded-xl border border-[#2E2621] bg-[#100D0B] p-3.5 space-y-2">
-            <label htmlFor="ai-uni-concept" className="block text-xs font-bold text-[#FAF6F0]">
+          <div className="rounded-2xl border border-white/[0.1] bg-black p-3.5 space-y-2">
+            <label htmlFor="ai-uni-concept" className="block text-xs font-bold text-white">
               Generate Full Universe & Cast with AI (Optional)
             </label>
             <div className="flex flex-col gap-2 sm:flex-row">
@@ -262,13 +262,13 @@ export default function CreateUniverseModal({
                 value={aiConcept}
                 onChange={(e) => setAiConcept(e.target.value)}
                 placeholder="e.g. Formula 1 paddock rivalries & glamorous Monaco weekends"
-                className="flex-1 rounded-lg border border-[#3D322B] bg-[#161210] px-3 py-2 text-xs text-[#FAF6F0] placeholder:text-[#786B5E]"
+                className="flex-1 rounded-xl border border-white/[0.12] bg-[#09090B] px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
               />
               <button
                 type="button"
                 disabled={generating}
                 onClick={handleGenerateWithAi}
-                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg bg-white px-4 py-2 text-xs font-bold text-zinc-950 hover:bg-zinc-200 disabled:opacity-50 whitespace-nowrap"
+                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl bg-[#1D9BF0] px-4 py-2 text-xs font-bold text-white hover:bg-sky-500 disabled:opacity-50 whitespace-nowrap transition-colors"
               >
                 <Sparkles className="h-3.5 w-3.5" />
                 <span>{generating ? 'Building...' : 'Generate with AI'}</span>
@@ -278,70 +278,70 @@ export default function CreateUniverseModal({
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-semibold text-[#D6C9BA]">Universe Name</label>
+              <label className="mb-1 block text-xs font-semibold text-zinc-300">Universe Name</label>
               <input
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="e.g. Monaco Paddock Club"
-                className="w-full rounded-lg border border-[#3D322B] bg-[#100D0B] px-3 py-2 text-sm text-[#FAF6F0]"
+                className="w-full rounded-xl border border-white/[0.12] bg-black px-3 py-2 text-sm text-white placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-[#D6C9BA]">Setting</label>
+              <label className="mb-1 block text-xs font-semibold text-zinc-300">Setting</label>
               <input
                 type="text"
                 value={setting}
                 onChange={(e) => setSetting(e.target.value)}
                 placeholder="e.g. Monte Carlo · Silverstone"
-                className="w-full rounded-lg border border-[#3D322B] bg-[#100D0B] px-3 py-2 text-sm text-[#FAF6F0]"
+                className="w-full rounded-xl border border-white/[0.12] bg-black px-3 py-2 text-sm text-white placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
               />
             </div>
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-semibold text-[#D6C9BA]">Tagline</label>
+            <label className="mb-1 block text-xs font-semibold text-zinc-300">Tagline</label>
             <input
               type="text"
               value={tagline}
               onChange={(e) => setTagline(e.target.value)}
               placeholder="High-stakes motorsport drama and paddock gossip"
-              className="w-full rounded-lg border border-[#3D322B] bg-[#100D0B] px-3 py-2 text-sm text-[#FAF6F0]"
+              className="w-full rounded-xl border border-white/[0.12] bg-black px-3 py-2 text-sm text-white placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
             />
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-semibold text-[#D6C9BA]">Premise</label>
+            <label className="mb-1 block text-xs font-semibold text-zinc-300">Premise</label>
             <textarea
               rows={2}
               value={themeDescription}
               onChange={(e) => setThemeDescription(e.target.value)}
               placeholder="Describe the stakes, factions, and protagonist role..."
-              className="w-full rounded-lg border border-[#3D322B] bg-[#100D0B] px-3 py-2 text-sm text-[#FAF6F0]"
+              className="w-full rounded-xl border border-white/[0.12] bg-black px-3 py-2 text-sm text-white placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
             />
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-semibold text-[#D6C9BA]">
+              <label className="mb-1 block text-xs font-semibold text-zinc-300">
                 Default Player Name
               </label>
               <input
                 type="text"
                 value={playerName}
                 onChange={(e) => setPlayerName(e.target.value)}
-                className="w-full rounded-lg border border-[#3D322B] bg-[#100D0B] px-3 py-2 text-sm text-[#FAF6F0]"
+                className="w-full rounded-xl border border-white/[0.12] bg-black px-3 py-2 text-sm text-white focus:border-sky-400 focus:outline-none"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-[#D6C9BA]">
+              <label className="mb-1 block text-xs font-semibold text-zinc-300">
                 Default Player Handle
               </label>
               <input
                 type="text"
                 value={playerHandle}
                 onChange={(e) => setPlayerHandle(e.target.value)}
-                className="w-full rounded-lg border border-[#3D322B] bg-[#100D0B] px-3 py-2 text-sm text-[#FAF6F0]"
+                className="w-full rounded-xl border border-white/[0.12] bg-black px-3 py-2 text-sm text-white focus:border-sky-400 focus:outline-none"
               />
             </div>
           </div>
@@ -358,13 +358,13 @@ export default function CreateUniverseModal({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl border border-[#3D322B] px-4 py-2 text-xs font-semibold text-[#D6C9BA]"
+              className="rounded-full border border-white/[0.14] px-5 py-2 text-xs font-semibold text-zinc-300 hover:bg-zinc-900"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="rounded-xl bg-white px-5 py-2 text-xs font-bold text-zinc-950 hover:bg-zinc-200"
+              className="rounded-full bg-[#1D9BF0] px-6 py-2 text-xs font-bold text-white hover:bg-sky-500 transition-colors"
             >
               Save Universe
             </button>

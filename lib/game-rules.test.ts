@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  STANDARD_REPUTATION_TARGET,
   advanceQuestProgress,
   applyRelationshipPercentDelta,
   calculateRealisticFollowerGain,
   clampRelationship,
   clampRelationshipPercentDelta,
+  clampReputation,
   formatCompactNumber,
   getDynamicEmoji,
   getRelationshipTierInfo,
@@ -16,8 +18,17 @@ import {
   relationshipScoreToPercent,
   SPECIAL_DYNAMICS,
 } from './game-rules';
-import { HP_CHARACTERS, HP_INITIAL_POSTS, HP_INITIAL_STORIES } from './data/hp-story';
-import { PREBUILT_UNIVERSES, createInitialGameState } from './data/universes';
+import {
+  GOSSIP_GIRL_CHARACTER,
+  HP_CHARACTERS,
+  HP_INITIAL_POSTS,
+  HP_INITIAL_STORIES,
+} from './data/hp-story';
+import {
+  PREBUILT_UNIVERSES,
+  createInitialGameState,
+  ensureGossipGirlInCharacters,
+} from './data/universes';
 import { CURATED_SCENE_PINS, pickBestCuratedScene } from './server/pinterest-photos';
 import type { StoryAct } from './types';
 
@@ -95,6 +106,14 @@ test('unified friendship bar starts at 0 (0% Stranger), scales 0-100%, enforces 
   assert.equal(getDynamicEmoji('Crush'), '💗');
   assert.equal(clampRelationship(140), 100);
   assert.equal(clampRelationship(-250), 0);
+});
+
+test('Reputation standard target is 100 and clampReputation allows exceeding 100 while preventing negative values', () => {
+  assert.equal(STANDARD_REPUTATION_TARGET, 100);
+  assert.equal(clampReputation(52), 52);
+  assert.equal(clampReputation(100), 100);
+  assert.equal(clampReputation(135), 135);
+  assert.equal(clampReputation(-12), 0);
 });
 
 test('DM intensity weighting prioritizes high-frequency non-news unblocked NPCs', () => {
@@ -189,16 +208,43 @@ test('4-quest milestones unlock next act sequentially up to story completion', (
   assert.equal(res.storyCompleted, true);
 });
 
-test('activity segment parser separates narration and dialogue cleanly', () => {
-  const parsed = parseActivitySegments([
+test('activity segment parser converts unprompted AI player dialogue to narration by default, and preserves player dialogue when allowPlayerDialogue is true', () => {
+  const sampleSegments = [
     { type: 'narration', text: 'Rain hits the stone battlements.' },
-    { type: 'dialogue', speakerName: 'Remus Lupin', text: 'Where did you learn that cadence?' },
+    { type: 'dialogue', speakerName: 'Draco Malfoy', text: 'Where did you learn that cadence?' },
+    { type: 'dialogue', speakerId: 'player', speakerName: 'Clara Vance', text: 'Right here in the courtyard.' },
+    { type: 'dialogue', speakerName: 'You', text: 'I am not backing down.' },
     { type: 'narration', text: '   ' },
-  ]);
-  assert.equal(parsed.length, 2);
-  assert.equal(parsed[0].type, 'narration');
-  assert.equal(parsed[1].type, 'dialogue');
-  assert.equal(parsed[1].speakerName, 'Remus Lupin');
+  ];
+
+  const defaultParsed = parseActivitySegments(sampleSegments, {
+    id: 'player',
+    name: 'Clara Vance',
+    handle: '@claravance',
+  });
+  assert.equal(defaultParsed.length, 4);
+  assert.equal(defaultParsed[0].type, 'narration');
+  assert.equal(defaultParsed[1].type, 'dialogue');
+  assert.equal(defaultParsed[1].speakerName, 'Draco Malfoy');
+  // Unprompted player dialogue converted to narration by default
+  assert.equal(defaultParsed[2].type, 'narration');
+  assert.equal(defaultParsed[2].speakerName, undefined);
+  assert.equal(defaultParsed[3].type, 'narration');
+  assert.equal(defaultParsed[3].speakerName, undefined);
+
+  // When player explicitly writes/alters what their character says (allowPlayerDialogue: true), it is preserved as dialogue
+  const playerDialogueAllowed = parseActivitySegments(sampleSegments, {
+    id: 'player',
+    name: 'Clara Vance',
+    handle: '@claravance',
+    allowPlayerDialogue: true,
+  });
+  assert.equal(playerDialogueAllowed.length, 4);
+  assert.equal(playerDialogueAllowed[2].type, 'dialogue');
+  assert.equal(playerDialogueAllowed[2].speakerName, 'Clara Vance');
+  assert.equal(playerDialogueAllowed[2].speakerId, 'player');
+  assert.equal(playerDialogueAllowed[3].type, 'dialogue');
+  assert.equal(playerDialogueAllowed[3].speakerName, 'Clara Vance');
 });
 
 test('image URL validator rejects unsafe protocols and allows valid paths', () => {
@@ -210,12 +256,22 @@ test('image URL validator rejects unsafe protocols and allows valid paths', () =
   assert.equal(formatCompactNumber(14250), '14.3K');
 });
 
-test('Hogwarts platform enforces 70+ students-only cast and 50%+ replies on school newspapers', () => {
+test('Hogwarts platform enforces 70+ students-only cast, includes Gossip Girl (@gossipgirl), and 50%+ replies on school newspapers', () => {
   const students = HP_CHARACTERS.filter((c) => !c.isNewsAccount);
   const papers = HP_CHARACTERS.filter((c) => c.isNewsAccount);
 
   assert.ok(students.length >= 70, `Expected at least 70 students, got ${students.length}`);
-  assert.equal(papers.length, 2);
+  assert.equal(papers.length, 3);
+  assert.ok(
+    papers.some((p) => p.id === GOSSIP_GIRL_CHARACTER.id && p.handle === '@gossipgirl'),
+    'Gossip Girl (@gossipgirl) anonymous gossip account must be present',
+  );
+
+  // ensureGossipGirlInCharacters injects Gossip Girl into any character list missing it
+  const injected = ensureGossipGirlInCharacters([]);
+  assert.equal(injected.length, 1);
+  assert.equal(injected[0].handle, '@gossipgirl');
+  assert.equal(injected[0].isNewsAccount, true);
 
   const bannedNonStudents = [
     'Remus Lupin',

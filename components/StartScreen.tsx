@@ -4,15 +4,18 @@ import React, { useState } from 'react';
 import {
   ArrowRight,
   ArrowRightLeft,
+  BadgeCheck,
   Camera,
   CheckCircle2,
   Cloud,
+  Flame,
   HardDrive,
   LogOut,
   Play,
   Plus,
   RefreshCw,
   Sparkles,
+  Users,
 } from 'lucide-react';
 import type { GameMode, GameState, UniverseConfig } from '@/lib/types';
 import type { DriveSyncStatus, GoogleUserProfile } from '@/lib/google-drive-sync';
@@ -116,41 +119,56 @@ export default function StartScreen({
   };
 
   return (
-    <div className="min-h-screen bg-[#0C0A09] text-[#FAF6F0]">
-      {/* Clean 3-Zone Top Bar */}
-      <header className="border-b border-[#2E2621] bg-[#0C0A09]/95 backdrop-blur-md">
+    <div className="min-h-screen bg-black text-zinc-50 selection:bg-sky-500/30 selection:text-sky-200">
+      {/* Subtle Top Ambient Glow */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-x-0 top-0 z-0 h-96 bg-[radial-gradient(ellipse_75%_50%_at_50%_-15%,rgba(29,155,240,0.14),rgba(236,72,153,0.06),transparent)]"
+      />
+
+      {/* Sticky X / Instagram Web Top Header */}
+      <header className="sticky top-0 z-30 border-b border-white/[0.1] bg-black/80 backdrop-blur-xl">
         <div className="mx-auto flex h-14 sm:h-16 max-w-7xl items-center justify-between gap-3 sm:gap-8 px-3.5 sm:px-6">
-          <span className="text-base sm:text-lg font-bold tracking-tight text-[#FAF6F0] whitespace-nowrap shrink-0">
-            STATUS: PULSE
-          </span>
-          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-[#A89B8E]">
-            <a href="#universes" className="hover:text-[#FAF6F0] whitespace-nowrap shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-tr from-amber-400 via-rose-500 to-fuchsia-600 p-[1.5px] shadow-[0_0_20px_rgba(236,72,153,0.28)]">
+              <span className="flex h-full w-full items-center justify-center rounded-full bg-black text-xs font-black tracking-tighter text-white">
+                S
+              </span>
+            </span>
+            <span className="text-base sm:text-lg font-extrabold tracking-tight text-white whitespace-nowrap">
+              STATUS: PULSE
+            </span>
+          </div>
+
+          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-zinc-400">
+            <a href="#universes" className="transition-colors hover:text-white whitespace-nowrap shrink-0">
               Universes
             </a>
-            <a href="#modes" className="hover:text-[#FAF6F0] whitespace-nowrap shrink-0">
+            <a href="#modes" className="transition-colors hover:text-white whitespace-nowrap shrink-0">
               Game Modes
             </a>
-            <a href="#identity" className="hover:text-[#FAF6F0] whitespace-nowrap shrink-0">
-              Protagonist
+            <a href="#identity" className="transition-colors hover:text-white whitespace-nowrap shrink-0">
+              Creator Profile
             </a>
           </nav>
+
           <div className="flex items-center gap-2 shrink-0">
             {googleUser && (
-              <div className="hidden sm:flex items-center gap-2 rounded-xl border border-[#2E2621] bg-[#161210] px-3 py-1.5 text-xs">
+              <div className="hidden sm:flex items-center gap-2 rounded-full border border-white/[0.1] bg-zinc-900/90 px-3 py-1.5 text-xs">
                 <AvatarImage
                   src={googleUser.picture || ''}
                   name={googleUser.name}
                   sizeClass="h-5 w-5"
                 />
-                <span className="max-w-[120px] truncate font-semibold text-[#FAF6F0]">
+                <span className="max-w-[120px] truncate font-semibold text-white">
                   {googleUser.name}
                 </span>
                 <span
                   className={`text-[11px] font-medium ${
                     driveSyncStatus === 'expired'
-                      ? 'text-amber-300'
+                      ? 'text-amber-400'
                       : driveSyncStatus === 'syncing'
-                        ? 'text-amber-300'
+                        ? 'text-sky-400'
                         : 'text-emerald-400'
                   }`}
                 >
@@ -166,9 +184,9 @@ export default function StartScreen({
               <button
                 type="button"
                 onClick={onOpenProfiles}
-                className="inline-flex min-h-[38px] sm:min-h-[40px] items-center gap-1.5 rounded-xl border border-[#3D322B] bg-[#161210] px-3 py-2 text-xs font-semibold text-[#FAF6F0] hover:border-amber-400/70 whitespace-nowrap shrink-0 tabular-nums"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-white/[0.12] bg-zinc-900 px-3.5 py-1.5 text-xs font-semibold text-zinc-100 transition-colors hover:border-sky-400/60 hover:bg-zinc-800 whitespace-nowrap shrink-0 tabular-nums"
               >
-                <ArrowRightLeft className="h-3.5 w-3.5 text-amber-400" />
+                <ArrowRightLeft className="h-3.5 w-3.5 text-sky-400" />
                 <span>Profiles ({profilesCount})</span>
               </button>
             )}
@@ -176,18 +194,18 @@ export default function StartScreen({
               <button
                 type="button"
                 onClick={onContinueSaved}
-                className="inline-flex min-h-[38px] sm:min-h-[40px] items-center gap-1.5 rounded-xl bg-white px-3 sm:px-4 py-2 text-xs font-bold text-zinc-950 hover:bg-zinc-200 whitespace-nowrap shrink-0"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-white px-4 py-1.5 text-xs font-bold text-black transition-colors hover:bg-zinc-200 whitespace-nowrap shrink-0"
               >
-                <Play className="h-3.5 w-3.5" />
+                <Play className="h-3.5 w-3.5 fill-black" />
                 <span>Continue Run</span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={onOpenCreateUniverse}
-                className="inline-flex min-h-[38px] sm:min-h-[40px] items-center gap-1.5 rounded-xl border border-[#3D322B] bg-[#161210] px-3 sm:px-4 py-2 text-xs font-semibold text-[#FAF6F0] hover:border-[#524339] whitespace-nowrap shrink-0"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-white/[0.12] bg-zinc-900 px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:border-white/[0.25] hover:bg-zinc-800 whitespace-nowrap shrink-0"
               >
-                <Plus className="h-3.5 w-3.5" />
+                <Plus className="h-3.5 w-3.5 text-sky-400" />
                 <span>Create Universe</span>
               </button>
             )}
@@ -195,34 +213,35 @@ export default function StartScreen({
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl px-3.5 py-5 sm:px-6 sm:py-8 lg:py-10 space-y-7 sm:space-y-10">
+      <main className="relative z-10 mx-auto max-w-7xl px-3.5 py-6 sm:px-6 sm:py-8 lg:py-10 space-y-8 sm:space-y-10">
         {/* Hero Split */}
         <section className="grid grid-cols-1 items-stretch gap-5 sm:gap-6 lg:grid-cols-12">
-          <div className="flex flex-col justify-between rounded-2xl border border-[#2E2621] bg-[#161210] p-5 sm:p-9 lg:col-span-7">
+          <div className="flex flex-col justify-between rounded-3xl border border-white/[0.1] bg-[#09090B] p-6 sm:p-9 lg:col-span-7 shadow-[0_24px_60px_rgba(0,0,0,0.75)]">
             <div>
-              <p className="text-xs font-semibold text-amber-400">
-                AI Social Media & Fandom Life Simulator · Unlimited Actions
-              </p>
+              <div className="inline-flex items-center gap-2 rounded-full border border-white/[0.1] bg-white/[0.04] px-3 py-1 text-xs font-semibold text-sky-400">
+                <Flame className="h-3.5 w-3.5 text-rose-500" />
+                <span>Social Network &amp; Fandom Life Simulator · Unlimited Actions</span>
+              </div>
               <h1
-                className="mt-3 text-3xl font-bold tracking-tight text-[#FAF6F0] sm:text-5xl"
+                className="mt-4 text-3xl font-extrabold tracking-tight text-white sm:text-5xl sm:leading-[1.08]"
                 style={{ textWrap: 'balance' }}
               >
-                Shape the feed. Survive the leaks. Own every universe.
+                Post to the timeline. Survive the leaks. Rule every universe.
               </h1>
-              <p className="mt-4 max-w-xl text-base leading-relaxed text-[#A89B8E]">
-                Arrive fresh from New York, post statuses, drop Stories, direct multi-character scenes, build alliances or rivalries, and outmaneuver autonomous NPCs and anonymous leak wires across five living worlds.
+              <p className="mt-4 max-w-xl text-base leading-relaxed text-zinc-400">
+                Arrive fresh from New York, drop Stories, publish threads, slide into DMs with photo attachments, direct multi-character scenes, and outmaneuver anonymous gossip wires across five living worlds.
               </p>
             </div>
 
-            <div className="mt-6 sm:mt-8 space-y-4">
+            <div className="mt-7 sm:mt-8 space-y-4">
               <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 sm:gap-3">
                 {savedRun && (
                   <button
                     type="button"
                     onClick={onContinueSaved}
-                    className="inline-flex min-h-[46px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-bold text-zinc-950 hover:bg-zinc-200"
+                    className="inline-flex min-h-[46px] w-full sm:w-auto items-center justify-center gap-2 rounded-full bg-[#1D9BF0] px-6 py-3 text-sm font-bold text-white shadow-[0_0_24px_rgba(29,155,240,0.35)] transition-all hover:bg-[#1A8CD8]"
                   >
-                    <Play className="h-4 w-4 shrink-0" />
+                    <Play className="h-4 w-4 shrink-0 fill-white" />
                     <span className="truncate">
                       Continue Saved Run (Day {savedRun.dayNumber} ·{' '}
                       {formatCompactNumber(savedRun.player.followers)} followers)
@@ -231,10 +250,10 @@ export default function StartScreen({
                 )}
                 <a
                   href="#setup"
-                  className={`inline-flex min-h-[46px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-bold transition-colors ${
+                  className={`inline-flex min-h-[46px] w-full sm:w-auto items-center justify-center gap-2 rounded-full px-6 py-3 text-sm font-bold transition-colors ${
                     savedRun
-                      ? 'border border-[#3D322B] bg-[#201A16] text-[#FAF6F0] hover:border-[#524339]'
-                      : 'bg-white text-zinc-950 hover:bg-zinc-200'
+                      ? 'border border-white/[0.14] bg-zinc-900 text-white hover:bg-zinc-800'
+                      : 'bg-white text-black hover:bg-zinc-200'
                   }`}
                 >
                   <span>{savedRun ? 'New Profile' : 'Start New Game'}</span>
@@ -244,7 +263,7 @@ export default function StartScreen({
                   <button
                     type="button"
                     onClick={onOpenProfiles}
-                    className="inline-flex min-h-[46px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl border border-amber-400/40 bg-amber-500/15 px-4 py-3 text-sm font-bold text-amber-200 hover:bg-amber-500/25 tabular-nums"
+                    className="inline-flex min-h-[46px] w-full sm:w-auto items-center justify-center gap-2 rounded-full border border-sky-400/40 bg-sky-500/10 px-5 py-3 text-sm font-bold text-sky-300 transition-colors hover:bg-sky-500/20 tabular-nums"
                   >
                     <ArrowRightLeft className="h-4 w-4" />
                     <span>Switch Profile ({profilesCount})</span>
@@ -253,19 +272,19 @@ export default function StartScreen({
               </div>
 
               {/* Google Cloud Sync & Play Offline / Local Save Bar */}
-              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 border-t border-[#2E2621] pt-4">
+              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 border-t border-white/[0.08] pt-4">
                 {googleUser ? (
-                  <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-emerald-500/30 bg-[#0D1614] px-3.5 py-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-emerald-500/30 bg-emerald-950/25 px-3.5 py-2 text-xs">
                     <AvatarImage
                       src={googleUser.picture || ''}
                       name={googleUser.name}
                       sizeClass="h-6 w-6"
                     />
                     <div className="min-w-0 flex-1">
-                      <p className="font-semibold text-[#FAF6F0] truncate max-w-[180px]">
+                      <p className="font-semibold text-white truncate max-w-[180px]">
                         {googleUser.name}
                       </p>
-                      <p className="text-[11px] text-[#A89B8E] truncate max-w-[180px]">
+                      <p className="text-[11px] text-zinc-400 truncate max-w-[180px]">
                         {googleUser.email}
                       </p>
                     </div>
@@ -274,7 +293,7 @@ export default function StartScreen({
                         type="button"
                         onClick={onSignInGoogle}
                         disabled={isGoogleAuthLoading}
-                        className="inline-flex items-center gap-1 rounded-lg bg-amber-500/20 px-2.5 py-1 text-[11px] font-bold text-amber-200 hover:bg-amber-500/30 disabled:opacity-60"
+                        className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-3 py-1 text-[11px] font-bold text-amber-300 hover:bg-amber-500/30 disabled:opacity-60"
                       >
                         <RefreshCw
                           className={`h-3 w-3 ${isGoogleAuthLoading ? 'animate-spin' : ''}`}
@@ -282,7 +301,7 @@ export default function StartScreen({
                         <span>{isGoogleAuthLoading ? 'Connecting...' : 'Reconnect'}</span>
                       </button>
                     ) : (
-                      <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2 py-1 text-[11px] font-semibold text-emerald-300">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-300">
                         {driveSyncStatus === 'syncing' ? (
                           <RefreshCw className="h-3 w-3 animate-spin" />
                         ) : (
@@ -295,7 +314,7 @@ export default function StartScreen({
                       <button
                         type="button"
                         onClick={onSignOutGoogle}
-                        className="inline-flex items-center gap-1 rounded-lg border border-[#3D322B] bg-[#201A16] px-2.5 py-1 text-[11px] font-semibold text-[#D6C9BA] hover:text-white"
+                        className="inline-flex items-center gap-1 rounded-full border border-white/[0.12] bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-zinc-300 hover:text-white"
                       >
                         <LogOut className="h-3 w-3" />
                         <span>Sign Out</span>
@@ -307,12 +326,12 @@ export default function StartScreen({
                     type="button"
                     onClick={onSignInGoogle}
                     disabled={isGoogleAuthLoading}
-                    className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl border border-[#3D322B] bg-[#1C1713] px-4 py-2 text-xs font-bold text-[#FAF6F0] transition-colors hover:border-amber-400/70 hover:bg-[#261F1A] disabled:opacity-60"
+                    className="inline-flex min-h-[42px] w-full sm:w-auto items-center justify-center gap-2 rounded-full border border-white/[0.12] bg-zinc-900 px-4 py-2 text-xs font-bold text-white transition-colors hover:border-sky-400/60 hover:bg-zinc-800 disabled:opacity-60"
                   >
                     {isGoogleAuthLoading ? (
-                      <RefreshCw className="h-3.5 w-3.5 animate-spin text-amber-400" />
+                      <RefreshCw className="h-3.5 w-3.5 animate-spin text-sky-400" />
                     ) : (
-                      <Cloud className="h-3.5 w-3.5 text-amber-400" />
+                      <Cloud className="h-3.5 w-3.5 text-sky-400" />
                     )}
                     <span>
                       {isGoogleAuthLoading
@@ -326,24 +345,24 @@ export default function StartScreen({
                   <button
                     type="button"
                     onClick={onContinueSaved}
-                    className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl border border-[#3D322B] bg-[#100D0B] px-4 py-2 text-xs font-semibold text-[#D6C9BA] transition-colors hover:border-[#524339] hover:text-[#FAF6F0]"
+                    className="inline-flex min-h-[42px] w-full sm:w-auto items-center justify-center gap-2 rounded-full border border-white/[0.1] bg-black px-4 py-2 text-xs font-semibold text-zinc-300 transition-colors hover:border-white/[0.2] hover:text-white"
                   >
-                    <HardDrive className="h-3.5 w-3.5 text-[#A89B8E]" />
+                    <HardDrive className="h-3.5 w-3.5 text-zinc-400" />
                     <span>Play Offline / Local Save</span>
                   </button>
                 ) : (
                   <a
                     href="#setup"
-                    className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl border border-[#3D322B] bg-[#100D0B] px-4 py-2 text-xs font-semibold text-[#D6C9BA] transition-colors hover:border-[#524339] hover:text-[#FAF6F0]"
+                    className="inline-flex min-h-[42px] w-full sm:w-auto items-center justify-center gap-2 rounded-full border border-white/[0.1] bg-black px-4 py-2 text-xs font-semibold text-zinc-300 transition-colors hover:border-white/[0.2] hover:text-white"
                   >
-                    <HardDrive className="h-3.5 w-3.5 text-[#A89B8E]" />
+                    <HardDrive className="h-3.5 w-3.5 text-zinc-400" />
                     <span>Play Offline / Local Save</span>
                   </a>
                 )}
               </div>
 
               {(googleAuthNotice || (!googleClientId && !googleUser)) && (
-                <p className="text-[11px] leading-relaxed text-[#A89B8E]">
+                <p className="text-[11px] leading-relaxed text-zinc-500">
                   {googleAuthNotice ||
                     'Local Save is always active. Add GOOGLE_CLIENT_ID on the server to enable cross-device Google Drive appDataFolder sync.'}
                 </p>
@@ -351,23 +370,33 @@ export default function StartScreen({
             </div>
           </div>
 
-          <div className="relative min-h-[260px] overflow-hidden rounded-2xl border border-[#2E2621] bg-[#161210] lg:col-span-5">
+          <div className="relative min-h-[280px] overflow-hidden rounded-3xl border border-white/[0.1] bg-[#09090B] lg:col-span-5 shadow-[0_24px_60px_rgba(0,0,0,0.75)]">
             <img
               src="/images/hero_pulse_universe.jpg"
               alt="Twilight gothic courtyard illuminated by lantern light and smartphone glow"
               referrerPolicy="no-referrer"
               className="h-full w-full object-cover"
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/35 to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-t from-black via-black/45 to-black/10" />
+            <div className="absolute top-4 left-4 right-4 flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/70 px-3 py-1 text-[11px] font-bold text-white backdrop-blur-md">
+                <span className="h-2 w-2 rounded-full bg-rose-500 animate-pulse" />
+                LIVE FEED
+              </span>
+              <span className="rounded-full border border-white/15 bg-black/70 px-3 py-1 text-[11px] font-semibold text-zinc-200 backdrop-blur-md tabular-nums">
+                {selectedUniverse.characters.length} Verified Accounts
+              </span>
+            </div>
             <div className="absolute bottom-5 left-5 right-5 text-white">
-              <p className="text-xs font-semibold text-amber-300">
-                Featured Story · 30 Playable Acts
+              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-sky-400">
+                <BadgeCheck className="h-4 w-4 fill-sky-400 text-black" />
+                <span>Featured Universe · {selectedUniverse.acts.length} Playable Acts</span>
+              </div>
+              <p className="mt-1 text-xl font-extrabold tracking-tight">
+                {selectedUniverse.name}
               </p>
-              <p className="mt-1 text-lg font-bold">
-                Harry Potter Universe: Hogwarts Student Pulse
-              </p>
-              <p className="mt-1 text-xs leading-relaxed text-stone-200">
-                74-account students-only cast (72 Hogwarts students + 2 school newspapers). Arrive from New York as an ordinary witch searching for your missing mother while hidden abilities slowly awaken.
+              <p className="mt-1.5 text-xs leading-relaxed text-zinc-300">
+                {selectedUniverse.tagline} Every character starts at 0% (Stranger) — build real bonds, rivalries, or secret romances post by post.
               </p>
             </div>
           </div>
@@ -379,22 +408,24 @@ export default function StartScreen({
           <section id="universes" className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-xl font-bold text-[#FAF6F0]">1. Choose Your Universe</h2>
-                <p className="text-xs text-[#A89B8E]">
-                  Pick a pre-built world or build your own with AI.
+                <h2 className="text-xl font-extrabold tracking-tight text-white">
+                  1. Choose Your Universe
+                </h2>
+                <p className="text-xs text-zinc-400">
+                  Select a living social feed or generate your own custom universe with AI.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={onOpenCreateUniverse}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#3D322B] bg-[#161210] px-4 py-2 text-xs font-semibold text-[#FAF6F0] hover:border-[#524339]"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-white/[0.12] bg-[#09090B] px-4 py-2 text-xs font-semibold text-white transition-colors hover:border-sky-400/60 hover:bg-zinc-900"
               >
-                <Sparkles className="h-3.5 w-3.5 text-amber-400" />
+                <Sparkles className="h-3.5 w-3.5 text-sky-400" />
                 <span>Create Universe</span>
               </button>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
               {universes.map((uni) => {
                 const selected = uni.id === selectedUniverse.id;
                 return (
@@ -402,26 +433,39 @@ export default function StartScreen({
                     key={uni.id}
                     type="button"
                     onClick={() => handleSelectUniverse(uni)}
-                    className={`flex flex-col justify-between rounded-2xl border p-5 text-left transition-all ${
+                    className={`group relative flex flex-col justify-between rounded-2xl border p-5 text-left transition-all ${
                       selected
-                        ? 'border-amber-400 bg-[#261F1A] text-[#FAF6F0] shadow-sm'
-                        : 'border-[#2E2621] bg-[#161210] text-[#D6C9BA] hover:border-[#524339]'
+                        ? 'border-sky-400 bg-zinc-900/90 text-white shadow-[0_0_25px_rgba(29,155,240,0.18)] ring-1 ring-sky-400/50'
+                        : 'border-white/[0.09] bg-[#09090B] text-zinc-300 hover:border-white/[0.22] hover:bg-zinc-900/40'
                     }`}
                   >
                     <div>
-                      <p
-                        className={`text-xs font-semibold tabular-nums ${
-                          selected ? 'text-amber-300' : 'text-[#A89B8E]'
-                        }`}
-                      >
-                        {uni.characters.length} characters · {uni.acts.length} acts
-                      </p>
-                      <h3 className="mt-1.5 text-base font-bold text-[#FAF6F0]">{uni.name}</h3>
-                      <p className="mt-1 text-xs leading-relaxed text-[#A89B8E]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={`inline-flex items-center gap-1 text-xs font-bold tabular-nums ${
+                            selected ? 'text-sky-400' : 'text-zinc-400'
+                          }`}
+                        >
+                          <Users className="h-3.5 w-3.5" />
+                          <span>
+                            {uni.characters.length} accounts · {uni.acts.length} acts
+                          </span>
+                        </span>
+                        {selected && (
+                          <span className="rounded-full bg-sky-500/20 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-sky-300">
+                            Selected
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="mt-2 flex items-center gap-1.5 text-base font-extrabold text-white">
+                        <span>{uni.name}</span>
+                        <BadgeCheck className="h-4 w-4 shrink-0 fill-sky-400 text-black" />
+                      </h3>
+                      <p className="mt-1 text-xs leading-relaxed text-zinc-400">
                         {uni.tagline}
                       </p>
                     </div>
-                    <p className="mt-4 text-[11px] font-medium text-[#786B5E]">
+                    <p className="mt-4 border-t border-white/[0.06] pt-2.5 text-[11px] font-medium text-zinc-500">
                       {uni.setting}
                     </p>
                   </button>
@@ -435,12 +479,14 @@ export default function StartScreen({
             {/* Game Mode */}
             <section
               id="modes"
-              className="rounded-2xl border border-[#2E2621] bg-[#161210] p-6 lg:col-span-5 space-y-4"
+              className="rounded-3xl border border-white/[0.1] bg-[#09090B] p-6 lg:col-span-5 space-y-4"
             >
               <div>
-                <h2 className="text-lg font-bold text-[#FAF6F0]">2. Select Game Mode</h2>
-                <p className="text-xs text-[#A89B8E]">
-                  Switchable anytime inside Career Settings.
+                <h2 className="text-lg font-extrabold tracking-tight text-white">
+                  2. Select Game Mode
+                </h2>
+                <p className="text-xs text-zinc-400">
+                  Switchable anytime inside Cast &amp; Career Settings.
                 </p>
               </div>
 
@@ -448,14 +494,21 @@ export default function StartScreen({
                 <button
                   type="button"
                   onClick={() => setGameMode('goal')}
-                  className={`w-full rounded-xl border p-4 text-left transition-colors ${
+                  className={`w-full rounded-2xl border p-4 text-left transition-all ${
                     gameMode === 'goal'
-                      ? 'border-amber-400 bg-[#261F1A] text-[#FAF6F0]'
-                      : 'border-[#2E2621] bg-[#100D0B] text-[#D6C9BA] hover:border-[#524339]'
+                      ? 'border-sky-400 bg-zinc-900 text-white ring-1 ring-sky-400/40'
+                      : 'border-white/[0.09] bg-black text-zinc-300 hover:border-white/[0.2]'
                   }`}
                 >
-                  <p className="text-sm font-bold">Goal / Story Mode</p>
-                  <p className="mt-1 text-xs leading-relaxed text-[#A89B8E]">
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm font-bold text-white">Goal / Story Mode</p>
+                    {gameMode === 'goal' && (
+                      <span className="rounded-full bg-sky-500/20 px-2.5 py-0.5 text-[10px] font-bold text-sky-300">
+                        Active
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
                     Play through the structured {selectedUniverse.acts.length}-Act narrative with 4 milestone quests per Act and a final Story Resolution.
                   </p>
                 </button>
@@ -463,40 +516,86 @@ export default function StartScreen({
                 <button
                   type="button"
                   onClick={() => setGameMode('sandbox')}
-                  className={`w-full rounded-xl border p-4 text-left transition-colors ${
+                  className={`w-full rounded-2xl border p-4 text-left transition-all ${
                     gameMode === 'sandbox'
-                      ? 'border-amber-400 bg-[#261F1A] text-[#FAF6F0]'
-                      : 'border-[#2E2621] bg-[#100D0B] text-[#D6C9BA] hover:border-[#524339]'
+                      ? 'border-sky-400 bg-zinc-900 text-white ring-1 ring-sky-400/40'
+                      : 'border-white/[0.09] bg-black text-zinc-300 hover:border-white/[0.2]'
                   }`}
                 >
-                  <p className="text-sm font-bold">Free Sandbox Mode</p>
-                  <p className="mt-1 text-xs leading-relaxed text-[#A89B8E]">
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm font-bold text-white">Free Sandbox Mode</p>
+                    {gameMode === 'sandbox' && (
+                      <span className="rounded-full bg-sky-500/20 px-2.5 py-0.5 text-[10px] font-bold text-sky-300">
+                        Active
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
                     Open-ended social simulation with unlimited posts, custom cast editing, and zero story locks.
                   </p>
                 </button>
+              </div>
+
+              {/* Live X / Instagram Profile Preview Card */}
+              <div className="overflow-hidden rounded-2xl border border-white/[0.1] bg-black">
+                <div className="h-14 bg-gradient-to-r from-sky-500/30 via-fuchsia-500/25 to-amber-500/25" />
+                <div className="px-4 pb-4">
+                  <div className="-mt-7 flex items-end justify-between">
+                    <span className="inline-flex rounded-full bg-gradient-to-tr from-amber-400 via-rose-500 to-fuchsia-600 p-[2px]">
+                      <span className="rounded-full bg-black p-[2px]">
+                        <AvatarImage
+                          src={playerAvatar}
+                          name={playerName}
+                          sizeClass="h-12 w-12"
+                        />
+                      </span>
+                    </span>
+                    <span className="rounded-full border border-white/[0.12] bg-zinc-900 px-2.5 py-0.5 text-[10px] font-bold text-zinc-300">
+                      0% Stranger Baseline
+                    </span>
+                  </div>
+                  <div className="mt-2">
+                    <p className="flex items-center gap-1 text-sm font-extrabold text-white">
+                      <span className="truncate">{playerName || selectedUniverse.defaultPlayerName}</span>
+                      <BadgeCheck className="h-4 w-4 shrink-0 fill-sky-400 text-black" />
+                    </p>
+                    <p className="truncate text-xs text-zinc-500">
+                      {playerHandle || selectedUniverse.defaultPlayerHandle}
+                    </p>
+                    <p className="mt-1.5 line-clamp-2 text-xs text-zinc-300">
+                      {playerBio || selectedUniverse.defaultPlayerBio}
+                    </p>
+                  </div>
+                </div>
               </div>
             </section>
 
             {/* Protagonist Customization */}
             <section
               id="identity"
-              className="rounded-2xl border border-[#2E2621] bg-[#161210] p-6 lg:col-span-7 space-y-4"
+              className="rounded-3xl border border-white/[0.1] bg-[#09090B] p-6 lg:col-span-7 space-y-4"
             >
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-lg font-bold text-[#FAF6F0]">3. Protagonist Profile</h2>
-                  <p className="text-xs text-[#A89B8E]">
-                    Customize your New York protagonist&apos;s name, handle, bio, and portrait for {selectedUniverse.name}.
+                  <h2 className="text-lg font-extrabold tracking-tight text-white">
+                    3. Creator Profile
+                  </h2>
+                  <p className="text-xs text-zinc-400">
+                    Customize your protagonist&apos;s display name, @handle, bio, and avatar for {selectedUniverse.name}.
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
-                  <AvatarImage
-                    src={playerAvatar}
-                    name={playerName}
-                    sizeClass="h-12 w-12 ring-1 ring-[#3D322B]"
-                  />
-                  <label className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#3D322B] bg-[#201A16] px-3 py-1.5 text-xs font-semibold text-[#FAF6F0] hover:border-[#524339]">
-                    <Camera className="h-3.5 w-3.5" />
+                <div className="flex items-center gap-2.5">
+                  <span className="inline-flex rounded-full bg-gradient-to-tr from-amber-400 via-rose-500 to-fuchsia-600 p-[2px]">
+                    <span className="rounded-full bg-black p-[2px]">
+                      <AvatarImage
+                        src={playerAvatar}
+                        name={playerName}
+                        sizeClass="h-11 w-11"
+                      />
+                    </span>
+                  </span>
+                  <label className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full border border-white/[0.14] bg-zinc-900 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:border-sky-400/60 hover:bg-zinc-800">
+                    <Camera className="h-3.5 w-3.5 text-sky-400" />
                     <span>Upload Photo</span>
                     <input
                       type="file"
@@ -516,18 +615,20 @@ export default function StartScreen({
                     onClick={() => setPlayerAvatar(p.url)}
                     title={p.label}
                     className={`rounded-full p-0.5 transition-all ${
-                      playerAvatar === p.url ? 'ring-2 ring-amber-400' : 'opacity-70 hover:opacity-100'
+                      playerAvatar === p.url
+                        ? 'bg-gradient-to-tr from-amber-400 via-rose-500 to-fuchsia-600 scale-105'
+                        : 'opacity-70 hover:opacity-100'
                     }`}
                   >
-                    <AvatarImage src={p.url} name={p.label} sizeClass="h-9 w-9" />
+                    <AvatarImage src={p.url} name={p.label} sizeClass="h-9 w-9 ring-2 ring-black" />
                   </button>
                 ))}
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                 <div>
-                  <label htmlFor="start-profile-name" className="mb-1 block text-xs font-semibold text-[#D6C9BA]">
-                    Save Profile Name (Optional)
+                  <label htmlFor="start-profile-name" className="mb-1.5 block text-xs font-semibold text-zinc-300">
+                    Save Slot Label (Optional)
                   </label>
                   <input
                     id="start-profile-name"
@@ -535,25 +636,25 @@ export default function StartScreen({
                     value={profileName}
                     onChange={(e) => setProfileName(e.target.value)}
                     placeholder={`e.g. ${playerName || selectedUniverse.defaultPlayerName} (${selectedUniverse.name.split(' ')[0]})`}
-                    className="w-full rounded-xl border border-[#3D322B] bg-[#100D0B] px-3.5 py-2.5 text-sm text-[#FAF6F0] placeholder:text-[#786B5E] focus:border-amber-400 focus:outline-none"
+                    className="w-full rounded-xl border border-white/[0.12] bg-black px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-600 focus:border-sky-400 focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label htmlFor="start-name" className="mb-1 block text-xs font-semibold text-[#D6C9BA]">
-                    Character Name
+                  <label htmlFor="start-name" className="mb-1.5 block text-xs font-semibold text-zinc-300">
+                    Display Name
                   </label>
                   <input
                     id="start-name"
                     type="text"
                     value={playerName}
                     onChange={(e) => setPlayerName(e.target.value)}
-                    className="w-full rounded-xl border border-[#3D322B] bg-[#100D0B] px-3.5 py-2.5 text-sm text-[#FAF6F0] focus:border-amber-400 focus:outline-none"
+                    className="w-full rounded-xl border border-white/[0.12] bg-black px-3.5 py-2.5 text-sm text-white focus:border-sky-400 focus:outline-none"
                   />
                 </div>
               </div>
 
               <div>
-                <label htmlFor="start-handle" className="mb-1 block text-xs font-semibold text-[#D6C9BA]">
+                <label htmlFor="start-handle" className="mb-1.5 block text-xs font-semibold text-zinc-300">
                   Social Handle
                 </label>
                 <input
@@ -561,32 +662,32 @@ export default function StartScreen({
                   type="text"
                   value={playerHandle}
                   onChange={(e) => setPlayerHandle(e.target.value)}
-                  className="w-full rounded-xl border border-[#3D322B] bg-[#100D0B] px-3.5 py-2.5 text-sm text-[#FAF6F0] focus:border-amber-400 focus:outline-none"
+                  className="w-full rounded-xl border border-white/[0.12] bg-black px-3.5 py-2.5 text-sm text-white focus:border-sky-400 focus:outline-none"
                 />
               </div>
 
               <div>
-                <label htmlFor="start-bio" className="mb-1 block text-xs font-semibold text-[#D6C9BA]">
-                  Bio
+                <label htmlFor="start-bio" className="mb-1.5 block text-xs font-semibold text-zinc-300">
+                  Profile Bio
                 </label>
                 <textarea
                   id="start-bio"
                   rows={2}
                   value={playerBio}
                   onChange={(e) => setPlayerBio(e.target.value)}
-                  className="w-full rounded-xl border border-[#3D322B] bg-[#100D0B] px-3.5 py-2.5 text-sm text-[#FAF6F0] focus:border-amber-400 focus:outline-none"
+                  className="w-full rounded-xl border border-white/[0.12] bg-black px-3.5 py-2.5 text-sm text-white focus:border-sky-400 focus:outline-none"
                 />
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <p className="text-[11px] text-[#A89B8E]">
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                <p className="text-[11px] text-zinc-400">
                   {profilesCount > 0
                     ? `Creates a new save profile alongside your ${profilesCount} existing ${profilesCount === 1 ? 'profile' : 'profiles'}.`
                     : 'Your run saves locally and syncs to Google Drive when signed in.'}
                 </p>
                 <button
                   type="submit"
-                  className="inline-flex min-h-[46px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-white px-6 py-3 text-sm font-bold text-zinc-950 hover:bg-zinc-200"
+                  className="inline-flex min-h-[46px] w-full sm:w-auto items-center justify-center gap-2 rounded-full bg-white px-7 py-3 text-sm font-bold text-black transition-all hover:bg-zinc-200"
                 >
                   <span>Enter {selectedUniverse.name}</span>
                   <ArrowRight className="h-4 w-4" />

@@ -142,6 +142,8 @@ export async function generatePostReactions(input: {
   characters: Character[];
   dayNumber: number;
   currentActTitle?: string;
+  postedAsGossipGirl?: boolean;
+  gossipHeadline?: string;
 }): Promise<{
   comments: FeedComment[];
   followerDelta: number;
@@ -154,16 +156,20 @@ export async function generatePostReactions(input: {
   const activeChars = input.characters.filter((c) => !c.isBlocked);
   const nonNews = activeChars.filter((c) => !c.isNewsAccount);
   const newsAccounts = activeChars.filter((c) => c.isNewsAccount);
+  const isGossipGirlPost = Boolean(input.postedAsGossipGirl);
 
   const isScandal =
-    /leak|secret|exposed|scandal|fight|blade|council|voldemort|boiohaemum|silvertongue|betray|kiss|arrest|new york|mother|snape|umbridge/i.test(
+    isGossipGirlPost ||
+    /leak|secret|exposed|scandal|fight|blade|council|voldemort|boiohaemum|silvertongue|betray|kiss|arrest|new york|mother|snape|umbridge|spotted|xoxo|gossip/i.test(
       input.postContent,
     );
-  const targetComments = getTargetCommentCount(input.player.followers, isScandal);
   const newsTargetComments =
     nonNews.length >= 20
       ? Math.min(40, getTargetCommentCount(newsAccounts[0]?.followers ?? 130000, true, true, nonNews.length))
       : Math.max(4, nonNews.length);
+  const targetComments = isGossipGirlPost
+    ? newsTargetComments
+    : getTargetCommentCount(input.player.followers, isScandal);
 
   // Pick a weighted NPC who might slide into DMs reacting to this post
   const dmCandidate = Math.random() < 0.55 ? pickNpcForAutonomousDm(nonNews, Math.random()) : null;
@@ -258,23 +264,36 @@ export async function generatePostReactions(input: {
     systemInstruction: `You are the fast social simulation engine for STATUS: PULSE. ${INTERNET_VOICE_RULE}
 ${loreRules}
 Generate realistic comment threads where cast members react authentically based on their Character Personality, Bio, and Bond Tag, AND actively reply to each other (set replyToIndex to a 0-based earlier comment index). Do not include @handle inside text when replyToIndex is set.
-School newspapers are a massive campus event: whenever shouldTriggerNewsLeak is true, generate ${newsTargetComments} distinct non-news cast replies under newsLeakReactions reacting to the newspaper and debating each other!
+${
+  isGossipGirlPost
+    ? `CRITICAL GOSSIP GIRL SECRET IDENTITY RULE:
+- This post was published on the open anonymous "Gossip Girl" (@gossipgirl) account!
+- The player (${input.player.name}) secretly posted this blast using the open Gossip Girl account, BUT NONE OF THE NPCs KNOW OR SUSPECT THAT ${input.player.name} POSTED IT!
+- NPCs treat this as an official, shocking anonymous Gossip Girl blast (@gossipgirl). They react to the rumor/people mentioned in the blast, speculate who sent the tip to Gossip Girl, defend or roast the targets of the blast, and debate each other across ${targetComments} comments! Never say or imply that ${input.player.name} is Gossip Girl.`
+    : `School newspapers are a massive campus event: whenever shouldTriggerNewsLeak is true, generate ${newsTargetComments} distinct non-news cast replies under newsLeakReactions reacting to the newspaper and debating each other!`
+}
 RELATIONSHIP RULE: For relationshipChanges, evaluate whether the post significantly touches specific characters. Shift delta strictly in [-3, +3] (% on Friendship bar): 0 = minor/unrelated, +/-1 = light shoutout or shade, +/-2 = heartfelt defense/call-out, +/-3 = ONLY major public revelations, betrayals, or dramatic confessions.`,
     prompt: `Universe: ${input.universeName} (${input.universeSetting})
 Day: ${input.dayNumber}${input.currentActTitle ? ` | Act: ${input.currentActTitle}` : ''}
-Player (from New York): ${input.player.name} (${input.player.handle}), Followers: ${input.player.followers}, Rep: ${input.player.reputation}
-Post: "${input.postContent}" ${input.hasImage ? '[Includes photo]' : ''}
+${
+  isGossipGirlPost
+    ? `Author on Timeline: Gossip Girl (@gossipgirl) — Anonymous Gossip Blast (Secretly posted by ${input.player.name}, but NO NPC knows it was ${input.player.name}!)
+Blast Headline: "${input.gossipHeadline || 'SPOTTED: Gossip Girl Exclusive Blast'}"
+Blast Content: "${input.postContent}" ${input.hasImage ? '[Includes photo evidence]' : ''}`
+    : `Player (from New York): ${input.player.name} (${input.player.handle}), Followers: ${input.player.followers}, Rep: ${input.player.reputation}
+Post: "${input.postContent}" ${input.hasImage ? '[Includes photo]' : ''}`
+}
 
 Active Unblocked Cast (${activeChars.length} accounts — vary across the whole cast!):
 ${castSummary}
 
 Instructions:
-1. Generate ${targetComments} lively comments from distinct cast members aligned with each speaker's Personality and Bio, with at least 3 direct replies between NPCs (replyToIndex >= 0).
+1. Generate ${targetComments} lively comments from distinct cast members aligned with each speaker's Personality and Bio, with at least 4 direct replies between NPCs (replyToIndex >= 0).${isGossipGirlPost ? ' Remember: NPCs think the anonymous Gossip Girl (@gossipgirl) posted this and have zero idea the player wrote it!' : ''}
 2. Compute repDelta (-6 to +8) and engagementQuality (0.2 to 1.0).
 3. Include relationshipChanges ONLY for characters meaningfully affected by this post, with delta strictly between -3 and +3 depending on situation gravity.
-4. Include thoughtUpdates for 2-4 reacting non-news characters giving their short private inner thought (1-2 sentences) about what ${input.player.name} just posted.
-5. If dramatic, scandalous, or newsworthy, set shouldTriggerNewsLeak=true using a News account (${newsAccounts.map((n) => n.id).join(', ') || 'none'}) AND generate ${newsTargetComments} distinct cast comments in newsLeakReactions (keep each comment punchy, 1 sentence, natural internet banter, replying to each other with replyToIndex).
-${dmCandidate ? `6. Also write proactiveDmText: a quick 1-2 sentence DM from ${dmCandidate.name} (${dmCandidate.id}, Bond: ${dmCandidate.specialDynamic}, DM intensity: ${dmCandidate.dmFrequency}) reacting privately to the player's post.` : ''}`,
+4. Include thoughtUpdates for 2-4 reacting non-news characters giving their short private inner thought (1-2 sentences) about ${isGossipGirlPost ? 'this Gossip Girl blast and how it affects campus drama' : `what ${input.player.name} just posted`}.
+5. ${isGossipGirlPost ? 'Because this post is ALREADY an anonymous Gossip Girl blast, set shouldTriggerNewsLeak=false.' : `If dramatic, scandalous, or newsworthy, set shouldTriggerNewsLeak=true using a News account (${newsAccounts.map((n) => n.id).join(', ') || 'none'}) AND generate ${newsTargetComments} distinct cast comments in newsLeakReactions (keep each comment punchy, 1 sentence, natural internet banter, replying to each other with replyToIndex).`}
+${dmCandidate ? `6. Also write proactiveDmText: a quick 1-2 sentence DM from ${dmCandidate.name} (${dmCandidate.id}, Bond: ${dmCandidate.specialDynamic}, DM intensity: ${dmCandidate.dmFrequency}) ${isGossipGirlPost ? `messaging ${input.player.name} privately to gossip about the new Gossip Girl blast ("Did you see what Gossip Girl just posted?!") without knowing ${input.player.name} wrote it.` : "reacting privately to the player's post."}` : ''}`,
     schema,
     maxOutputTokens: 8192,
   });
@@ -326,6 +345,7 @@ ${dmCandidate ? `6. Also write proactiveDmText: a quick 1-2 sentence DM from ${d
   });
 
   const newsLeak =
+    !isGossipGirlPost &&
     result.shouldTriggerNewsLeak &&
     newsAccounts.length > 0 &&
     result.newsLeakContent &&
@@ -479,12 +499,18 @@ export async function generateActivityScene(input: {
   newsAccounts: Character[];
   timeSetting: string;
   prompt: string;
+  mode?: 'player' | 'surprise';
+  playerReaction?: string;
+  playerAction?: string;
+  playerDialogue?: string;
   revisionPrompt?: string;
   previousSummary?: string;
+  previousSegments?: ActivitySegment[];
   currentActTitle?: string;
 }): Promise<{
   segments: ActivitySegment[];
   summary: string;
+  generatedPremise?: string;
   repDelta: number;
   relationshipChanges: Array<{ characterId: string; delta: number }>;
   thoughtUpdates: Array<{ characterId: string; thought: string }>;
@@ -505,10 +531,40 @@ export async function generateActivityScene(input: {
   const newsOptions = activeNews.map((n) => `${n.id} (${n.name})`).join(', ');
   const observerPool = activeAttendees.slice(0, 12).map((a) => `${a.id} (${a.name})`).join(', ');
   const loreRules = buildUniverseLoreRules(input.universeName, input.currentActTitle);
+  const unifiedReaction =
+    input.playerReaction?.trim() ||
+    [input.playerAction?.trim(), input.playerDialogue?.trim()].filter(Boolean).join(' — ');
+  const hasPreviousPlayerDialogue = Boolean(
+    input.previousSegments?.some(
+      (s) =>
+        s.type === 'dialogue' &&
+        (s.speakerId === input.player.id ||
+          s.speakerId === 'player' ||
+          s.speakerName?.toLowerCase() === input.player.name.toLowerCase()),
+    ),
+  );
+  const allowPlayerDialogue = Boolean(unifiedReaction) || hasPreviousPlayerDialogue;
+  const isSurprise =
+    input.mode === 'surprise' &&
+    !input.prompt?.trim() &&
+    !unifiedReaction &&
+    !input.revisionPrompt?.trim();
+
+  const previousScriptText =
+    Array.isArray(input.previousSegments) && input.previousSegments.length > 0
+      ? input.previousSegments
+          .map((s, i) =>
+            s.type === 'dialogue'
+              ? `[${i + 1}] DIALOGUE (${s.speakerName || 'Speaker'}): "${s.text}"`
+              : `[${i + 1}] NARRATION: ${s.text}`,
+          )
+          .join('\n')
+      : '';
 
   const schema = {
     type: Type.OBJECT,
     properties: {
+      generatedPremise: { type: Type.STRING },
       segments: {
         type: Type.ARRAY,
         items: {
@@ -563,6 +619,7 @@ export async function generateActivityScene(input: {
       },
     },
     required: [
+      'generatedPremise',
       'segments',
       'summary',
       'repDelta',
@@ -573,7 +630,18 @@ export async function generateActivityScene(input: {
     ],
   };
 
+  const protagonistDialogueRule = allowPlayerDialogue
+    ? `PROTAGONIST CHARACTER CONTROL RULE (PLAYER PROVIDED REACTION):
+- The player (${input.player.name}) plays as themselves (addressed as "you" in second-person narration).
+- The player wrote their character's reaction (what they say and/or do): "${unifiedReaction}".
+- Weave everything the player wrote into the scene! If their reaction includes something ${input.player.name} says, include it as a type="dialogue" segment (speakerName="${input.player.name}", speakerId="${input.player.id}"), and describe what ${input.player.name} does in second-person "narration" segments. Have the attending NPCs react directly to ${input.player.name}'s reaction!`
+    : `CRITICAL PROTAGONIST RULE (NO UNPROMPTED AI DIALOGUE FOR PLAYER):
+- The player (${input.player.name}) plays as themselves (addressed as "you" in second-person narration).
+- Because the player left "Your Reaction" blank for this beat, NEVER invent spoken dialogue for ${input.player.name}! Do not create a segment with type="dialogue" for ${input.player.name}, "${input.player.handle}", "You", or "Player".
+- Only the attending NPCs speak in type="dialogue" segments. Describe everything ${input.player.name} does in second-person "narration" segments.`;
+
   const res = await generateJsonWithFallback<{
+    generatedPremise?: string;
     segments: Array<{ type: string; speakerName?: string; speakerId?: string; text: string }>;
     summary: string;
     repDelta: number;
@@ -585,24 +653,38 @@ export async function generateActivityScene(input: {
     leakReactions?: Array<{ authorId: string; text: string; replyToIndex?: number }>;
   }>({
     systemInstruction: `You are the scene director for STATUS: PULSE. ${loreRules}
-Return vivid English scenes split into alternating "narration" blocks and "dialogue" blocks. CRITICAL: Every spoken line MUST be its own segment with type="dialogue", speakerName, and speakerId—never bury spoken quotes inside narration paragraphs. Also write an Anonymous News Account leak report AND 6-8 realistic internet reactions from onlookers.
+Return vivid English scenes split into alternating "narration" blocks and "dialogue" blocks.
+${protagonistDialogueRule}
+Also write an Anonymous Gossip / News Account leak report (if Gossip Girl is chosen, write in her signature "Spotted: ... You know you love me. XOXO, Gossip Girl." style) AND 6-8 realistic internet reactions from onlookers.
 RELATIONSHIP & THOUGHT RULE:
 - Evaluate how significant the scene is for each attendee. Set delta in PERCENT strictly from -3 to +3 (0 = uneventful, +/-1 = pleasant or awkward chat, +/-2 = genuine bonding or heated clash, +/-3 = ONLY huge turning points like saving someone, betrayals, deep confessions).
 - Provide thoughtUpdates with each attendee's private post-scene inner thought (1-2 short sentences) reflecting their Bio, Personality, and Bond Tag.`,
     prompt: `Universe: ${input.universeName} (${input.universeSetting})${input.currentActTitle ? ` | Act: ${input.currentActTitle}` : ''}
-Protagonist (from New York): ${input.player.name} (${input.player.role})
+Protagonist (Player Character): ${input.player.name} (${input.player.role}, ID: ${input.player.id})
 Time & Setting: ${input.timeSetting}
 Attendees:
 ${attendeeText}
 
-Premise: "${input.prompt}"
-${input.revisionPrompt ? `Revision Request: "${input.revisionPrompt}"\nPrevious summary: ${input.previousSummary ?? ''}` : ''}
+Mode: ${isSurprise ? 'SURPRISE ME (AI invents an unexpected, dramatic twist or encounter for the player and attendees!)' : 'PLAYER-DIRECTED STORY (Weave the player character reaction and scene direction into the story)'}
+${input.prompt?.trim() ? `Scene Premise / Story: "${input.prompt.trim()}"` : 'Scene Premise: Open / AI Surprise scene fitting the attendees and setting.'}
+${unifiedReaction ? `Your Reaction (What ${input.player.name} says and/or does in the story): "${unifiedReaction}"` : ''}
+${previousScriptText ? `Current Story Script Being Altered:\n${previousScriptText}` : ''}
+${input.revisionPrompt ? `Additional Scene Direction: "${input.revisionPrompt}"\nPrevious summary: ${input.previousSummary ?? ''}` : ''}
 
-Produce 6-8 crisp segments alternating "narration" and "dialogue", relationshipChanges (-3 to +3 per attendee based on gravity), thoughtUpdates for attendees, and choose an Anonymous News Account from [${newsOptions || 'news'}] for leakAuthorId plus 6-8 internet comment reactions (${observerPool}).`,
+Produce:
+1. generatedPremise: a concise 1-sentence title/premise summarizing this scene.
+2. 6-9 crisp segments alternating second-person "narration" (describing what happens and what "you" do) and "dialogue" (spoken by attending NPCs${allowPlayerDialogue ? `, PLUS ${input.player.name}'s spoken lines from Your Reaction if they spoke` : ''}).
+3. relationshipChanges (-3 to +3 per attendee based on gravity) and thoughtUpdates for attendees.
+4. Choose an Anonymous News / Gossip Account from [${newsOptions || 'news'}] for leakAuthorId plus 6-8 internet comment reactions (${observerPool}).`,
     schema,
   });
 
-  const segments = parseActivitySegments(res.segments);
+  const segments = parseActivitySegments(res.segments, {
+    id: input.player.id,
+    name: input.player.name,
+    handle: input.player.handle,
+    allowPlayerDialogue,
+  });
   const validNewsIds = new Set(activeNews.map((n) => n.id));
   const leakAuthorId = validNewsIds.has(res.leakAuthorId)
     ? res.leakAuthorId
@@ -641,6 +723,7 @@ Produce 6-8 crisp segments alternating "narration" and "dialogue", relationshipC
         ? segments
         : [{ type: 'narration', text: res.summary || 'The encounter unfolds quietly.' }],
     summary: res.summary,
+    generatedPremise: res.generatedPremise?.trim() || res.summary,
     repDelta: Math.max(-10, Math.min(12, res.repDelta || 3)),
     relationshipChanges: (res.relationshipChanges ?? []).map((rc) => ({
       characterId: rc.characterId,

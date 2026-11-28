@@ -1,9 +1,14 @@
 @import "tailwindcss";
+@import "tw-animate-css";
 
 @layer base {
-  :root {
-    --font-primary: "Helvetica Neue", Helvetica, Arial, sans-serif;
-    color-scheme: dark;
+  html,
+  body {
+    background-color: #000000;
+    color: #FAFAFA;
+    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   *,
@@ -11,41 +16,8 @@
   *::after {
     font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
   }
-
-  html,
-  body {
-    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
-    background-color: #080706;
-    color: #FAF7F2;
-    overflow-x: clip;
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
-    -webkit-tap-highlight-color: transparent;
-    letter-spacing: -0.005em;
-  }
-
-  h1, h2, h3, h4, h5, h6, button, input, textarea, select, span, p, a, div {
-    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
-  }
-
-  button, a {
-    touch-action: manipulation;
-  }
-
-  @media (max-width: 640px) {
-    input:not([type="file"]):not([type="checkbox"]):not([type="radio"]),
-    textarea,
-    select {
-      font-size: 16px;
-    }
-  }
 }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
-}
-
-/* Hide scrollbars cleanly in horizontal stories strip */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
