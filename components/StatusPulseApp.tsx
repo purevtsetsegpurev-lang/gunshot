@@ -40,6 +40,7 @@ import {
   advanceQuestProgress,
   appendRecentMemory,
   applyRelationshipPercentDelta,
+  buildCharacterFeedAwarenessContext,
   buildThreadContextWindow,
   calculateRealisticFollowerGain,
   canAddAutonomousComment,
@@ -2017,6 +2018,21 @@ export default function StatusPulseApp() {
       .slice(0, 3)
       .map(stripCharacterForAi);
     const currentAct = gameState.acts.find((a) => a.actNumber === gameState.currentActNumber);
+    const activityAwareness = buildCharacterFeedAwarenessContext({
+      posts: gameState.posts,
+      stories: gameState.stories,
+      characters: gameState.characters,
+      player: gameState.player,
+      focusCharacterIds: params.attendeeIds,
+      maxOwnPosts: 4,
+      maxSharedInteractions: 3,
+      maxCampusPosts: 3,
+    });
+    const recentPublicFeedContext = [
+      ...activityAwareness.ownRecentPosts,
+      ...activityAwareness.recentPublicInteractionsWithPlayer,
+      ...activityAwareness.recentPublicCampusFeed,
+    ].slice(0, 6);
 
     const res = await fetch('/api/ai/activity', {
       method: 'POST',
@@ -2036,6 +2052,7 @@ export default function StatusPulseApp() {
         revisionPrompt: params.revisionPrompt,
         previousSummary: params.previousSummary,
         previousSegments: params.previousSegments,
+        recentPublicFeedContext,
         currentActTitle:
           gameState.gameMode === 'goal' && currentAct
             ? `Act ${currentAct.actNumber}: ${currentAct.title}`
@@ -2575,6 +2592,16 @@ export default function StatusPulseApp() {
       ...m,
       image: m.image ? '[photo]' : undefined,
     }));
+    const dmFeedContext = buildCharacterFeedAwarenessContext({
+      posts: gameState.posts,
+      stories: gameState.stories,
+      characters: gameState.characters,
+      player: gameState.player,
+      focusCharacterIds: [recipient.id],
+      maxOwnPosts: 5,
+      maxSharedInteractions: 4,
+      maxCampusPosts: 4,
+    });
     const res = await fetch('/api/ai/dm', {
       method: 'POST',
       headers: getApiHeaders(),
@@ -2585,6 +2612,7 @@ export default function StatusPulseApp() {
         history: prunedDmHistory,
         userMessage: text,
         hasImage: Boolean(image),
+        feedContext: dmFeedContext,
         currentActTitle:
           gameState.gameMode === 'goal' && currentAct
             ? `Act ${currentAct.actNumber}: ${currentAct.title}`
@@ -3143,15 +3171,29 @@ export default function StatusPulseApp() {
           (a) => a.actNumber === currentState.currentActNumber,
         );
 
+        const thoughtAwareness = buildCharacterFeedAwarenessContext({
+          posts: currentState.posts,
+          stories: currentState.stories,
+          characters: currentState.characters,
+          player: currentState.player,
+          focusCharacterIds: [target.id],
+          maxOwnPosts: 3,
+          maxSharedInteractions: 3,
+          maxCampusPosts: 3,
+        });
         const res = await fetch('/api/ai/thought', {
           method: 'POST',
           headers: getApiHeaders(),
           body: JSON.stringify({
             universeName: activeUniverse.name,
             universeSetting: activeUniverse.setting,
-            player: currentState.player,
-            character: target,
-            recentPlayerActions,
+            player: stripCharacterForAi(currentState.player),
+            character: stripCharacterForAi(target),
+            recentPlayerActions:
+              recentPlayerActions.length > 0
+                ? recentPlayerActions
+                : thoughtAwareness.recentPublicCampusFeed,
+            ownRecentPosts: thoughtAwareness.ownRecentPosts,
             recentConversationSummary: recentConversationSummary || undefined,
             dayNumber: currentState.dayNumber,
             currentActTitle:

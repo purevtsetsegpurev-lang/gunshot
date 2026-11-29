@@ -871,6 +871,11 @@ export async function generateDmReply(input: {
   userMessage: string;
   hasImage?: boolean;
   currentActTitle?: string;
+  feedContext?: {
+    ownRecentPosts?: string[];
+    recentPublicInteractionsWithPlayer?: string[];
+    recentPublicCampusFeed?: string[];
+  };
 }): Promise<{
   replyText: string;
   relationshipDelta: number;
@@ -903,6 +908,22 @@ export async function generateDmReply(input: {
     )
     .join('\n');
 
+  const ownPostsBlock =
+    input.feedContext?.ownRecentPosts && input.feedContext.ownRecentPosts.length > 0
+      ? input.feedContext.ownRecentPosts.map((p) => `- ${p}`).join('\n')
+      : '- (No recent posts on the feed yet)';
+
+  const sharedPublicBlock =
+    input.feedContext?.recentPublicInteractionsWithPlayer &&
+    input.feedContext.recentPublicInteractionsWithPlayer.length > 0
+      ? `\nRecent Public Comment Exchanges Between ${input.recipient.name} & ${input.player.name}:\n${input.feedContext.recentPublicInteractionsWithPlayer.map((p) => `- ${p}`).join('\n')}`
+      : '';
+
+  const campusFeedBlock =
+    input.feedContext?.recentPublicCampusFeed && input.feedContext.recentPublicCampusFeed.length > 0
+      ? `\nRecent Public Campus Feed (Visible to Everyone):\n${input.feedContext.recentPublicCampusFeed.map((p) => `- ${p}`).join('\n')}`
+      : '';
+
   const loreRules = buildUniverseLoreRules(input.universeName, input.currentActTitle);
   const friendshipPct = relationshipScoreToPercent(input.recipient.relationshipScore);
   const recipientPsychology = formatCharacterPsychologyBlock(input.recipient, true);
@@ -920,7 +941,8 @@ ${loreRules}
 PRIVATE DM DEPTH RULE:
 - Match ${input.recipient.name}'s Bio, Personality, Core Values, Flaws & Triggers, Private Self, What Draws Them To Player, DM intensity (${input.recipient.dmFrequency}), and Bond Tag (${input.recipient.specialDynamic}) strictly.
 - Because this is a PRIVATE DM, let ${input.recipient.name} drop part of their public mask—be real, candid, teasing, guardedly vulnerable, or bluntly honest depending on trust, and naturally recall their Recent Memory if relevant.
-- STRICT KNOWLEDGE BOUNDARY: ${input.recipient.name} ONLY knows what is in this DM conversation, their own Recent Memory, and public campus life. NEVER reference private DMs the player had with other characters.
+- SELF-POST & PUBLIC FEED AWARENESS RULE (CRITICAL): ${input.recipient.name} ALWAYS remembers their OWN recent public posts, stories, and public comment exchanges listed below! If ${input.player.name} DMs about something ${input.recipient.name} posted (for example: offering help with an essay, asking people to DM them, venting, or sharing news) or references a recent public comment/post, recognize it IMMEDIATELY and respond naturally to that exact topic—NEVER act confused about your own post!
+- STRICT PRIVACY BOUNDARY: ${input.recipient.name} ONLY knows what is in this DM conversation, their own Recent Memory, their own posts, and the public campus feed listed below. NEVER reference private DMs the player had with other characters or imply the player runs any anonymous gossip wire.
 RELATIONSHIP RULE: Evaluate the situational significance of this exchange carefully. relationshipDelta is in PERCENT (strictly -3 to +3 max):
 - 0 for dry/neutral small talk
 - +/-1 for light warmth, humor, or minor friction
@@ -934,13 +956,16 @@ ${recipientPsychology}
 Specific Bond Tag: ${input.recipient.specialDynamic} | Unified Friendship: ${friendshipPct}%
 Player (from New York): ${input.player.name} (${input.player.handle})
 
+${input.recipient.name}'s OWN Recent Public Posts & Stories (YOU posted these on the feed — remember them!):
+${ownPostsBlock}${sharedPublicBlock}${campusFeedBlock}
+
 Recent DMs (ONLY between ${input.player.name} and ${input.recipient.name}):
 ${recentHistory || '(First DM)'}
 
 Player sent: "${input.userMessage}"${input.hasImage ? ' [Player attached a photo in this DM]' : ''}
 
 Write:
-1. replyText: ${input.recipient.name}'s ${recipientIsNonGenZ ? 'authentic articulate non-Gen-Z' : 'TikTok/Gen-Z'} text reply (1-3 punchy sentences strictly matching their private self, values, and personality${input.hasImage ? ', explicitly reacting to the photo they just received' : ''}).
+1. replyText: ${input.recipient.name}'s ${recipientIsNonGenZ ? 'authentic articulate non-Gen-Z' : 'TikTok/Gen-Z'} text reply (1-3 punchy sentences strictly matching their private self, values, and personality${input.hasImage ? ', explicitly reacting to the photo they just received' : ''}; if the player is replying to one of ${input.recipient.name}'s own feed posts above, acknowledge it naturally!).
 2. relationshipDelta: integer strictly from -3 to +3 based on situation weight.
 3. thoughtBubble: ${input.recipient.name}'s private unfiltered inner thought right now (1-2 short sentences) reacting STRICTLY to this DM exchange with ${input.player.name}.`,
     schema,
@@ -971,6 +996,7 @@ export async function generateActivityScene(input: {
   previousSummary?: string;
   previousSegments?: ActivitySegment[];
   currentActTitle?: string;
+  recentPublicFeedContext?: string[];
 }): Promise<{
   segments: ActivitySegment[];
   summary: string;
@@ -1133,6 +1159,7 @@ Protagonist (Player Character): ${input.player.name} (${input.player.role}, ID: 
 Time & Setting: ${input.timeSetting}
 Attendees:
 ${attendeeText}
+${input.recentPublicFeedContext && input.recentPublicFeedContext.length > 0 ? `\nRecent Public Feed Context (Attendees remember their own posts and recent public campus posts):\n${input.recentPublicFeedContext.slice(0, 6).map((item) => `- ${item}`).join('\n')}` : ''}
 
 Mode: ${isSurprise ? 'SURPRISE ME (AI invents an unexpected, dramatic twist or encounter for the player and attendees!)' : 'PLAYER-DIRECTED STORY (Weave the player character reaction and scene direction into the story)'}
 ${input.prompt?.trim() ? `Scene Premise / Story: "${input.prompt.trim()}"` : 'Scene Premise: Open / AI Surprise scene fitting the attendees and setting.'}
@@ -2210,6 +2237,7 @@ export async function generateCharacterThought(input: {
   player: Character;
   character: Character;
   recentPlayerActions: string[];
+  ownRecentPosts?: string[];
   recentConversationSummary?: string;
   dayNumber: number;
   currentActTitle?: string;
@@ -2231,6 +2259,11 @@ export async function generateCharacterThought(input: {
       ? input.recentPlayerActions.slice(0, 6).map((a) => `- ${a}`).join('\n')
       : '- No recent public feed posts yet; just observing the timeline.';
 
+  const ownPostsBlock =
+    input.ownRecentPosts && input.ownRecentPosts.length > 0
+      ? `\n${input.character.name}'s Own Recent Public Posts:\n${input.ownRecentPosts.slice(0, 3).map((p) => `- ${p}`).join('\n')}`
+      : '';
+
   const voiceOverride = getIndividualVoiceOverride(input.character);
   const charIsNonGenZ = isNonGenZCharacter(input.character);
 
@@ -2239,7 +2272,7 @@ export async function generateCharacterThought(input: {
     systemInstruction: `You write a short, raw, unfiltered inner monologue Thought Bubble for a character in STATUS: PULSE. ${charIsNonGenZ ? voiceOverride : INTERNET_VOICE_RULE}
 ${loreRules}
 STRICT KNOWLEDGE ISOLATION RULE (CRITICAL):
-- ${input.character.name} ONLY knows what is explicitly provided below: (1) public feed posts/comments everyone on campus can see, and (2) direct DMs sent specifically between ${input.player.name} and ${input.character.name}.
+- ${input.character.name} ONLY knows what is explicitly provided below: (1) their own recent public posts, (2) public feed posts/comments everyone on campus can see, and (3) direct DMs sent specifically between ${input.player.name} and ${input.character.name}.
 - ${input.character.name} MUST NEVER know, guess, or reference any private DM ${input.player.name} sent to another character, any secret anonymous post ${input.player.name} made as Gossip Girl, or any private off-feed scene ${input.character.name} was not told about in posts or their own DMs!
 - Write in first person ("I..." or internal fragment), 1-2 crisp sentences max (under 180 characters preferred so it fits cleanly inside a profile thought bubble next to their avatar).
 - Sound unmistakably like ${input.character.name}'s Private Self (grounded curiosity, dry humor, tension, worry, or intrigue—never hollow flattery), shaped by their Core Values, Flaws/Triggers, What Draws Them To Player, Bond Tag (${input.character.specialDynamic}), and Friendship (${friendshipPct}%).`,
@@ -2251,12 +2284,12 @@ ${psychBlock}
 Specific Bond Tag with ${input.player.name}: ${input.character.specialDynamic}
 Unified Friendship Level: ${friendshipPct}%
 
-Player: ${input.player.name} (${input.player.handle}), Rep: ${input.player.reputation}, Followers: ${input.player.followers}
+Player: ${input.player.name} (${input.player.handle}), Rep: ${input.player.reputation}, Followers: ${input.player.followers}${ownPostsBlock}
 Public Feed Posts & Comments Visible To Everyone:
 ${actionsBlock}
 ${input.recentConversationSummary ? `\nDirect DM Thread STRICTLY Between ${input.player.name} and ${input.character.name}:\n${input.recentConversationSummary}` : '\nDirect DM Thread: (No direct DMs exchanged between you two yet.)'}
 
-Write ${input.character.name}'s current inner Thought Bubble based ONLY on the public feed posts/comments and direct DMs with ${input.character.name} above.`,
+Write ${input.character.name}'s current inner Thought Bubble based ONLY on their own posts, the public feed posts/comments, and direct DMs with ${input.character.name} above.`,
     schema,
     maxOutputTokens: 256,
   });

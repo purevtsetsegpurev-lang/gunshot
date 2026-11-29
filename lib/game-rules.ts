@@ -838,5 +838,177 @@ export function pruneCastForAiContext<
   return [...selectedNonNews, ...selectedNews];
 }
 
+export interface CharacterFeedAwareness {
+  ownRecentPosts: string[];
+  recentPublicInteractionsWithPlayer: string[];
+  recentPublicCampusFeed: string[];
+}
+
+/**
+ * Builds a compact, token-efficient summary of what one or more NPCs can realistically see
+ * on the public feed:
+ * 1. Their OWN recent public posts and stories (so they never forget what they posted!).
+ * 2. Recent public comment exchanges between them and the player.
+ * 3. Recent public campus/player/news feed posts (without leaking private DMs or anonymous Gossip Girl identity).
+ */
+export function buildCharacterFeedAwarenessContext(params: {
+  posts: Array<{
+    id: string;
+    authorId: string;
+    content: string;
+    dayNumber: number;
+    isLeak?: boolean;
+    leakHeadline?: string;
+    comments: Array<{
+      id: string;
+      authorId: string;
+      text: string;
+      replyToHandle?: string;
+    }>;
+  }>;
+  stories?: Array<{
+    authorId: string;
+    caption: string;
+  }>;
+  characters: Array<{
+    id: string;
+    name: string;
+    handle: string;
+    isNewsAccount?: boolean;
+  }>;
+  player: {
+    id: string;
+    name: string;
+    handle: string;
+  };
+  focusCharacterIds: string[];
+  maxOwnPosts?: number;
+  maxSharedInteractions?: number;
+  maxCampusPosts?: number;
+}): CharacterFeedAwareness {
+  const {
+    posts,
+    stories = [],
+    characters,
+    player,
+    focusCharacterIds,
+    maxOwnPosts = 5,
+    maxSharedInteractions = 4,
+    maxCampusPosts = 4,
+  } = params;
+
+  const focusSet = new Set(focusCharacterIds);
+  const charById = new Map(characters.map((c) => [c.id, c]));
+  const isPlayerId = (id: string) => id === player.id || id === 'player';
+
+  const getAuthorName = (authorId: string) => {
+    if (isPlayerId(authorId)) return player.name;
+    return charById.get(authorId)?.name ?? authorId;
+  };
+
+  const ownRecentPosts: string[] = [];
+  const ownPostIds = new Set<string>();
+
+  // 1. Focus characters' own recent public posts (newest first)
+  for (const post of posts) {
+    if (ownRecentPosts.length >= maxOwnPosts) break;
+    if (!focusSet.has(post.authorId)) continue;
+    ownPostIds.add(post.id);
+    const authorName = getAuthorName(post.authorId);
+    const playerComment = post.comments.find((c) => isPlayerId(c.authorId));
+    const snippet = post.content.replace(/\s+/g, ' ').trim().slice(0, 220);
+    const playerNote = playerComment
+      ? ` [${player.name} commented: "${playerComment.text.replace(/\s+/g, ' ').trim().slice(0, 100)}"]`
+      : '';
+    ownRecentPosts.push(`Day ${post.dayNumber} — ${authorName} posted: "${snippet}"${playerNote}`);
+  }
+
+  // Include active story captions by focus characters
+  let storyCount = 0;
+  for (const story of stories) {
+    if (storyCount >= 2) break;
+    if (!focusSet.has(story.authorId)) continue;
+    const caption = story.caption?.replace(/\s+/g, ' ').trim();
+    if (!caption) continue;
+    ownRecentPosts.push(`${getAuthorName(story.authorId)} posted a Story: "${caption.slice(0, 140)}"`);
+    storyCount += 1;
+  }
+
+  // 2. Recent public comment interactions between focus characters and the player
+  const recentPublicInteractionsWithPlayer: string[] = [];
+  const focusHandles = new Set(
+    focusCharacterIds
+      .map((id) => normalizeHandle(charById.get(id)?.handle)?.toLowerCase())
+      .filter((h): h is string => Boolean(h)),
+  );
+  const playerHandleLower = normalizeHandle(player.handle)?.toLowerCase();
+
+  for (const post of posts.slice(0, 20)) {
+    if (recentPublicInteractionsWithPlayer.length >= maxSharedInteractions) break;
+    const postByPlayer = isPlayerId(post.authorId);
+    const postByFocus = focusSet.has(post.authorId);
+
+    const focusComments = post.comments.filter((c) => focusSet.has(c.authorId));
+    const playerComments = post.comments.filter((c) => isPlayerId(c.authorId));
+
+    const directExchange =
+      (postByPlayer && focusComments.length > 0) ||
+      (postByFocus && playerComments.length > 0) ||
+      focusComments.some(
+        (c) => playerHandleLower && normalizeHandle(c.replyToHandle)?.toLowerCase() === playerHandleLower,
+      ) ||
+      playerComments.some(
+        (c) => c.replyToHandle && focusHandles.has(normalizeHandle(c.replyToHandle)!.toLowerCase()),
+      );
+
+    if (!directExchange) continue;
+
+    const topic = post.content.replace(/\s+/g, ' ').trim().slice(0, 95);
+    const lastFocus = focusComments[focusComments.length - 1];
+    const lastPlayer = playerComments[playerComments.length - 1];
+    const parts: string[] = [`Day ${post.dayNumber} on ${getAuthorName(post.authorId)}'s post ("${topic}"):`];
+    if (lastPlayer) {
+      parts.push(`${player.name} said "${lastPlayer.text.replace(/\s+/g, ' ').trim().slice(0, 100)}"`);
+    }
+    if (lastFocus) {
+      parts.push(`${getAuthorName(lastFocus.authorId)} said "${lastFocus.text.replace(/\s+/g, ' ').trim().slice(0, 100)}"`);
+    }
+    recentPublicInteractionsWithPlayer.push(parts.join(' '));
+  }
+
+  // 3. Recent public campus feed (player's public posts + latest campus/news buzz)
+  // Anonymous Gossip Girl / news posts are attributed strictly to the news account, NEVER the player.
+  const recentPublicCampusFeed: string[] = [];
+  const addedCampusIds = new Set<string>(ownPostIds);
+
+  // First include up to 2 recent public posts authored by the player
+  let playerPublicAdded = 0;
+  for (const post of posts) {
+    if (playerPublicAdded >= 2 || recentPublicCampusFeed.length >= maxCampusPosts) break;
+    if (!isPlayerId(post.authorId) || addedCampusIds.has(post.id)) continue;
+    addedCampusIds.add(post.id);
+    playerPublicAdded += 1;
+    const snippet = post.content.replace(/\s+/g, ' ').trim().slice(0, 160);
+    recentPublicCampusFeed.push(`Day ${post.dayNumber} — ${player.name} posted: "${snippet}"`);
+  }
+
+  // Fill remaining slots with newest public campus / news posts
+  for (const post of posts) {
+    if (recentPublicCampusFeed.length >= maxCampusPosts) break;
+    if (addedCampusIds.has(post.id)) continue;
+    addedCampusIds.add(post.id);
+    const authorName = getAuthorName(post.authorId);
+    const headlinePrefix = post.leakHeadline ? `[${post.leakHeadline}] ` : '';
+    const snippet = post.content.replace(/\s+/g, ' ').trim().slice(0, 150);
+    recentPublicCampusFeed.push(`Day ${post.dayNumber} — ${authorName}: ${headlinePrefix}"${snippet}"`);
+  }
+
+  return {
+    ownRecentPosts,
+    recentPublicInteractionsWithPlayer,
+    recentPublicCampusFeed,
+  };
+}
+
 
 

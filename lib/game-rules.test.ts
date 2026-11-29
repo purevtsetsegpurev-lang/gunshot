@@ -718,4 +718,57 @@ test('pruneCastForAiContext keeps participating and mentioned characters plus up
   assert.ok(pruned.length < HP_CHARACTERS.length / 4, 'Pruned cast must sharply reduce 70+ cast size');
 });
 
+test('buildCharacterFeedAwarenessContext gives NPCs awareness of their own feed posts and public exchanges without exposing anonymous gossip identity', async () => {
+  const { buildCharacterFeedAwarenessContext } = await import('./game-rules');
 
+  const player = { id: 'player', name: 'Blair Waldorf', handle: '@b.waldorf' };
+  const posts = [
+    {
+      id: 'p-potions',
+      authorId: 'hp-hermione',
+      dayNumber: 2,
+      content: 'Anyone stuck on Snape’s Potions essay? DM me if you need help structuring it.',
+      comments: [
+        { id: 'c1', authorId: 'player', text: 'omw to your DMs right now', replyToHandle: '@hermione.archive' },
+      ],
+    },
+    {
+      id: 'p-gg',
+      authorId: 'hp-news-gossip-girl',
+      dayNumber: 2,
+      isLeak: true,
+      leakHeadline: 'SPOTTED IN THE DUNGEONS',
+      content: 'Someone almost melted a cauldron before breakfast.',
+      comments: [],
+    },
+    {
+      id: 'p-player',
+      authorId: 'player',
+      dayNumber: 1,
+      content: 'First morning in the Great Hall and the coffee situation is tragic.',
+      comments: [
+        { id: 'c2', authorId: 'hp-hermione', text: 'We drink tea here, honestly.', replyToHandle: '@b.waldorf' },
+      ],
+    },
+  ];
+
+  const awareness = buildCharacterFeedAwarenessContext({
+    posts,
+    characters: HP_CHARACTERS,
+    player,
+    focusCharacterIds: ['hp-hermione'],
+  });
+
+  assert.equal(awareness.ownRecentPosts.length, 1);
+  assert.match(awareness.ownRecentPosts[0], /Potions essay/i);
+  assert.match(awareness.ownRecentPosts[0], /Blair Waldorf commented/i);
+  assert.ok(awareness.recentPublicInteractionsWithPlayer.length >= 1);
+  assert.ok(
+    awareness.recentPublicCampusFeed.some((line) => /Gossip Girl/i.test(line) && !/Blair Waldorf.*SPOTTED/i.test(line)),
+    'Anonymous Gossip Girl posts must stay attributed to Gossip Girl, not the player',
+  );
+  assert.ok(
+    awareness.recentPublicCampusFeed.some((line) => /Blair Waldorf posted:/i.test(line)),
+    'Player public posts should be visible in campus feed context',
+  );
+});
