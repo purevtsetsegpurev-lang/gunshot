@@ -75,7 +75,7 @@ export default function DMsView({
     if (activeCharacterId && messagesEndRef.current) {
       messagesEndRef.current.scrollIntoView({ behavior: 'auto', block: 'end' });
     }
-  }, [activeCharacterId, activeMessageCount]);
+  }, [activeCharacterId, activeMessageCount, sending]);
 
   // Characters eligible to be added as new DM contacts (exclude news & blocked)
   const availableToAdd = characters.filter((c) => {
@@ -363,6 +363,18 @@ export default function DMsView({
                       </div>
                     </div>
                   ))
+                )}
+                {sending && (
+                  <div className="flex justify-start">
+                    <div className="inline-flex items-center gap-2 rounded-2xl border border-white/[0.1] bg-[#09090B] px-4 py-2.5 text-xs text-zinc-400">
+                      <span className="inline-flex items-center gap-1" aria-hidden="true">
+                        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-400" />
+                        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-400/75 [animation-delay:150ms]" />
+                        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-400/50 [animation-delay:300ms]" />
+                      </span>
+                      <span className="italic">{activeCharacter.name} is typing...</span>
+                    </div>
+                  </div>
                 )}
                 <div ref={messagesEndRef} />
               </div>

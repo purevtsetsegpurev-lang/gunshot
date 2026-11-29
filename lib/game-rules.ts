@@ -638,4 +638,205 @@ export function sanitizeAiCommentText(rawText: unknown, replyToHandle?: string):
   return cleaned;
 }
 
+/**
+ * Normalizes comment text for duplicate detection by stripping leading @mentions,
+ * punctuation, and collapsing whitespace.
+ */
+export function normalizeCommentForDedup(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/@[a-z0-9._-]+/g, ' ')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Returns true if candidateText is an exact or near-duplicate (high word overlap)
+ * of any comment in existingTexts — preventing LLMs from parroting prior thread replies.
+ */
+export function isDuplicateCommentText(candidateText: string, existingTexts: string[]): boolean {
+  const normCandidate = normalizeCommentForDedup(candidateText);
+  if (!normCandidate) return true;
+
+  const candidateTokens = normCandidate.split(' ').filter((w) => w.length >= 3);
+  const candidateSet = new Set(candidateTokens);
+
+  for (const existing of existingTexts) {
+    const normExisting = normalizeCommentForDedup(existing);
+    if (!normExisting) continue;
+    if (normCandidate === normExisting) return true;
+
+    // Substring containment for longer sentences
+    if (
+      normCandidate.length >= 24 &&
+      normExisting.length >= 24 &&
+      (normCandidate.includes(normExisting) || normExisting.includes(normCandidate))
+    ) {
+      return true;
+    }
+
+    if (candidateSet.size >= 4) {
+      const existingTokens = normExisting.split(' ').filter((w) => w.length >= 3);
+      const existingSet = new Set(existingTokens);
+      if (existingSet.size >= 4) {
+        let overlap = 0;
+        for (const token of candidateSet) {
+          if (existingSet.has(token)) overlap++;
+        }
+        const minSize = Math.min(candidateSet.size, existingSet.size);
+        const unionSize = candidateSet.size + existingSet.size - overlap;
+        const jaccard = unionSize > 0 ? overlap / unionSize : 0;
+        const containment = minSize > 0 ? overlap / minSize : 0;
+        if (jaccard >= 0.7 || containment >= 0.85) {
+          return true;
+        }
+      }
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Retains full conversational context for a comment thread by keeping:
+ * 1. The complete ancestor chain of `replyToCommentId` (walking up to root), PLUS
+ * 2. The most recent comments in the thread up to `maxTotal` (default 12),
+ * returned in original chronological order without duplicates.
+ */
+export function buildThreadContextWindow<
+  T extends { id: string; replyToCommentId?: string },
+>(comments: T[], replyToCommentId?: string, maxTotal = 12): T[] {
+  if (comments.length <= maxTotal) return [...comments];
+
+  const byId = new Map<string, T>();
+  for (const c of comments) {
+    byId.set(c.id, c);
+  }
+
+  const keepIds = new Set<string>();
+
+  // Walk ancestor chain of the comment being replied to so conversation context is never lost
+  let cursorId = replyToCommentId;
+  let guard = 0;
+  while (cursorId && guard < maxTotal) {
+    const node = byId.get(cursorId);
+    if (!node || keepIds.has(node.id)) break;
+    keepIds.add(node.id);
+    cursorId = node.replyToCommentId;
+    guard++;
+  }
+
+  // Fill remaining slots from the most recent comments
+  for (let i = comments.length - 1; i >= 0 && keepIds.size < maxTotal; i--) {
+    keepIds.add(comments[i].id);
+  }
+
+  return comments.filter((c) => keepIds.has(c.id));
+}
+
+/**
+ * Prunes the full universe cast down to only the characters needed for a fast,
+ * high-signal AI request:
+ * - Mentioned characters (by name or @handle in `referenceText`)
+ * - Participating characters (`participatingIds`: post author, thread commenters, DM targets)
+ * - Up to `maxAdditionalRelevant` most relevant cast members (ranked by relationshipScore)
+ * - Optional active news accounts (capped at `maxNewsAccounts`)
+ */
+export function pruneCastForAiContext<
+  T extends {
+    id: string;
+    name: string;
+    handle: string;
+    isBlocked?: boolean;
+    isNewsAccount?: boolean;
+    relationshipScore?: number;
+  },
+>(params: {
+  characters: T[];
+  referenceText?: string;
+  participatingIds?: string[];
+  maxAdditionalRelevant?: number;
+  minNonNewsCount?: number;
+  includeNewsAccounts?: boolean;
+  maxNewsAccounts?: number;
+}): T[] {
+  const {
+    characters,
+    referenceText = '',
+    participatingIds = [],
+    maxAdditionalRelevant = 4,
+    minNonNewsCount = 6,
+    includeNewsAccounts = true,
+    maxNewsAccounts = 2,
+  } = params;
+
+  const active = characters.filter((c) => !c.isBlocked);
+  const nonNews = active.filter((c) => !c.isNewsAccount);
+  const news = active.filter((c) => c.isNewsAccount);
+
+  const lowerText = referenceText.toLowerCase();
+  const participatingSet = new Set(participatingIds);
+  const selectedIds = new Set<string>();
+  const selectedNonNews: T[] = [];
+
+  const addChar = (c: T) => {
+    if (!selectedIds.has(c.id)) {
+      selectedIds.add(c.id);
+      selectedNonNews.push(c);
+    }
+  };
+
+  // 1. Participating characters first
+  for (const c of nonNews) {
+    if (participatingSet.has(c.id)) {
+      addChar(c);
+    }
+  }
+
+  // 2. Characters mentioned by name or @handle in the post/comment text
+  if (lowerText.trim()) {
+    for (const c of nonNews) {
+      if (selectedIds.has(c.id)) continue;
+      const firstName = c.name.toLowerCase().split(/\s+/)[0];
+      const lastName = c.name.toLowerCase().split(/\s+/).slice(-1)[0];
+      const cleanHandle = c.handle.toLowerCase().replace(/^@/, '');
+      if (
+        (cleanHandle.length >= 3 && lowerText.includes(cleanHandle)) ||
+        (firstName.length >= 3 && lowerText.includes(firstName)) ||
+        (lastName && lastName.length >= 4 && lowerText.includes(lastName))
+      ) {
+        addChar(c);
+      }
+    }
+  }
+
+  // 3. Up to maxAdditionalRelevant (or enough to reach minNonNewsCount) most relevant cast members
+  const remaining = nonNews
+    .filter((c) => !selectedIds.has(c.id))
+    .sort((a, b) => (b.relationshipScore ?? 0) - (a.relationshipScore ?? 0));
+
+  const targetExtras = Math.max(
+    maxAdditionalRelevant,
+    Math.max(0, minNonNewsCount - selectedNonNews.length),
+  );
+  for (const c of remaining.slice(0, targetExtras)) {
+    addChar(c);
+  }
+
+  // 4. Include relevant news accounts (preferring participating ones)
+  const selectedNews: T[] = [];
+  if (includeNewsAccounts && news.length > 0 && maxNewsAccounts > 0) {
+    const orderedNews = [...news].sort((a, b) => {
+      const aPart = participatingSet.has(a.id) ? 1 : 0;
+      const bPart = participatingSet.has(b.id) ? 1 : 0;
+      return bPart - aPart;
+    });
+    selectedNews.push(...orderedNews.slice(0, maxNewsAccounts));
+  }
+
+  return [...selectedNonNews, ...selectedNews];
+}
+
+
 

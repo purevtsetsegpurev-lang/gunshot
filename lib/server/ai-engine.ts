@@ -3,25 +3,84 @@ import { hydrateCharacterPsychology } from '../data/character-psychology';
 import {
   MAX_NEWS_AUTO_COMMENTS,
   MAX_STUDENT_AUTO_COMMENTS,
+  buildThreadContextWindow,
   calculateRealisticFollowerGain,
   clampRelationshipPercentDelta,
   getTargetCommentCount,
+  isDuplicateCommentText,
   normalizeHandle,
   parseActivitySegments,
   parseLeakedReplyMetadata,
   pickNpcForAutonomousDm,
+  pruneCastForAiContext,
   relationshipScoreToPercent,
   sanitizeAiCommentText,
 } from '../game-rules';
 import type { ActivitySegment, Character, FeedComment } from '../types';
 import { fetchSingleInternetPhoto } from './pinterest-photos';
 
-// Fastest low-latency model first with minimal thinking overhead
-const MODEL_CHAIN = [
-  'gemini-3.1-flash-lite',
-  'gemini-2.5-flash',
-  'gemini-4-hydrogen',
-] as const;
+export type ModelTierKey = 'tier1_social' | 'tier2_conversations' | 'tier3_narrative';
+
+// Prohibited 0-quota models on this API key (never invoked by any tier)
+export const PROHIBITED_ZERO_QUOTA_MODELS = new Set<string>([
+  'gemini-3.1-pro',
+  'gemini-2.5-pro',
+  'gemini-2-flash',
+  'gemini-4-carbon',
+  'gemini-4-argon',
+]);
+
+// 3-Tier Functional AI Model Routing System
+export const MODEL_TIERS: Record<
+  ModelTierKey,
+  {
+    thinkingLevel: ThinkingLevel;
+    models: readonly string[];
+  }
+> = {
+  // Tier 1 — High-Speed Social Feed & Public Reactions
+  tier1_social: {
+    thinkingLevel: ThinkingLevel.MINIMAL,
+    models: ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-2.5-flash-lite'],
+  },
+  // Tier 2 — Nuanced DMs & Character Creation
+  tier2_conversations: {
+    thinkingLevel: ThinkingLevel.MINIMAL,
+    models: [
+      'gemini-3.8-flash',
+      'gemini-3.6-flash',
+      'gemini-3.5-flash-lite',
+      'gemini-3.1-flash-lite',
+    ],
+  },
+  // Tier 3 — Long-Form Activities & Story Scenes
+  tier3_narrative: {
+    thinkingLevel: ThinkingLevel.LOW,
+    models: [
+      'gemini-4-hydrogen',
+      'gemini-3.8-flash',
+      'gemini-3.6-flash',
+      'gemini-3-flash',
+      'gemini-2.5-flash',
+      'gemini-3.5-flash-lite',
+    ],
+  },
+};
+
+export function getThinkingConfigForModel(
+  model: string,
+  tierThinkingLevel: ThinkingLevel,
+): { thinkingLevel: ThinkingLevel } | undefined {
+  // thinkingLevel is only supported on Gemini 3 and Gemini 4 series models
+  if (!/^gemini-(3|4)/i.test(model)) {
+    return undefined;
+  }
+  // gemini-4-hydrogen supports LOW/MEDIUM/HIGH/XHIGH (never MINIMAL)
+  if (/^gemini-4/i.test(model) && tierThinkingLevel === ThinkingLevel.MINIMAL) {
+    return { thinkingLevel: ThinkingLevel.LOW };
+  }
+  return { thinkingLevel: tierThinkingLevel };
+}
 
 let runtimeApiKey: string | null = null;
 
@@ -49,22 +108,20 @@ function getAiClient(): GoogleGenAI {
 }
 
 async function generateJsonWithFallback<T>(params: {
+  tier: ModelTierKey;
   prompt: string;
   systemInstruction: string;
   schema: Record<string, unknown>;
   maxOutputTokens?: number;
 }): Promise<T> {
   const ai = getAiClient();
+  const tierConfig = MODEL_TIERS[params.tier];
   let lastError: unknown = null;
 
-  for (const model of MODEL_CHAIN) {
+  for (const model of tierConfig.models) {
+    if (PROHIBITED_ZERO_QUOTA_MODELS.has(model)) continue;
     try {
-      const thinkingConfig =
-        model === 'gemini-3.1-flash-lite'
-          ? { thinkingLevel: ThinkingLevel.MINIMAL }
-          : model === 'gemini-4-hydrogen'
-            ? { thinkingLevel: ThinkingLevel.LOW }
-            : undefined;
+      const thinkingConfig = getThinkingConfigForModel(model, tierConfig.thinkingLevel);
 
       const response = await ai.models.generateContent({
         model,
@@ -73,7 +130,7 @@ async function generateJsonWithFallback<T>(params: {
           systemInstruction: params.systemInstruction,
           responseMimeType: 'application/json',
           responseSchema: params.schema,
-          maxOutputTokens: params.maxOutputTokens ?? 8192,
+          maxOutputTokens: params.maxOutputTokens ?? 2048,
           ...(thinkingConfig ? { thinkingConfig } : {}),
         },
       });
@@ -290,20 +347,70 @@ function resolveCommentSpeaker(params: {
   return pickFreshSpeaker(fallbackPool, usedCounts, seedIndex, excludeIds);
 }
 
+/**
+ * Detects when a comment text vocatively addresses a specific person by first name
+ * (e.g. "Pansy, you've been spiraling..." or "...no record of such a feature, Blair.")
+ * or explicit @handle, preventing mismatched reply tagging.
+ */
+function detectNamedAddresseeId(
+  text: string,
+  candidates: Character[],
+  speakerId: string,
+): string | undefined {
+  const trimmed = text.trim();
+  if (!trimmed) return undefined;
+  const lower = trimmed.toLowerCase();
+
+  // 1. Explicit @handle mention at start
+  const atMatch = trimmed.match(/^@([a-z0-9._-]+)/i);
+  if (atMatch) {
+    const matched = matchCharacterByFuzzyRef(atMatch[1], candidates);
+    if (matched && matched.id !== speakerId) return matched.id;
+  }
+
+  // 2. Direct vocative name at start ("Name, ..." / "Name! ...") or end ("..., Name." / "..., Name!")
+  for (const c of candidates) {
+    if (c.id === speakerId) continue;
+    const firstName = c.name.trim().split(/\s+/)[0]?.toLowerCase();
+    if (!firstName || firstName.length < 3) continue;
+    const escaped = firstName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const startVocative = new RegExp(`^(?:hey\\s+|yo\\s+|nah\\s+|wait\\s+|omg\\s+)?${escaped}(?:,|!|\\?|\\s+be\\s+so\\s+serious|\\s+pls|\\s+please|\\s+you\\b)`, 'i');
+    const endVocative = new RegExp(`(?:,|\\s)${escaped}[.!?]*$`, 'i');
+    if (startVocative.test(lower) || endVocative.test(lower)) {
+      return c.id;
+    }
+  }
+
+  return undefined;
+}
+
 function buildSanitizedCommentBatch(params: {
-  rawList: Array<{ authorId?: string; text?: string; replyToIndex?: number }>;
+  rawList: Array<{ authorId?: string; text?: string; replyToIndex?: number; replyToAuthorId?: string }>;
   activeChars: Character[];
   fallbackPool: Character[];
   prefix: string;
   maxComments: number;
   fallbackPlayer?: Character;
+  existingTexts?: string[];
 }): {
   feedComments: FeedComment[];
   indexedComments: Array<{ authorId: string; text: string; replyToIndex?: number }>;
 } {
-  const { rawList, activeChars, fallbackPool, prefix, maxComments, fallbackPlayer } = params;
+  const {
+    rawList,
+    activeChars,
+    fallbackPool,
+    prefix,
+    maxComments,
+    fallbackPlayer,
+    existingTexts = [],
+  } = params;
   const usedCounts = new Map<string, number>();
+  const seenTexts: string[] = [...existingTexts];
   const maxPerSpeaker = fallbackPool.length >= Math.max(6, maxComments) ? 1 : 2;
+  const allCandidates = fallbackPlayer
+    ? [fallbackPlayer, ...activeChars.filter((c) => c.id !== fallbackPlayer.id)]
+    : activeChars;
 
   const feedComments: FeedComment[] = [];
   const indexedComments: Array<{ authorId: string; text: string; replyToIndex?: number }> = [];
@@ -316,24 +423,12 @@ function buildSanitizedCommentBatch(params: {
 
     const leaked = parseLeakedReplyMetadata(raw.text);
 
-    // Resolve target reply index (prefer explicit replyToIndex, then leaked index, then leaked handle/id match)
+    // Resolve target reply index (prefer explicit replyToAuthorId, then replyToIndex, then leaked metadata)
     let targetBuiltIndex: number | undefined;
-    const candidateIdx =
-      typeof raw.replyToIndex === 'number' && Number.isInteger(raw.replyToIndex)
-        ? raw.replyToIndex
-        : leaked.replyToIndex;
+    const explicitTargetRef = raw.replyToAuthorId || leaked.replyToRawTarget;
 
-    if (typeof candidateIdx === 'number' && candidateIdx >= 0) {
-      const mapped = rawIndexToBuiltIndex.get(candidateIdx);
-      if (mapped !== undefined && mapped < feedComments.length) {
-        targetBuiltIndex = mapped;
-      } else if (candidateIdx < feedComments.length) {
-        targetBuiltIndex = candidateIdx;
-      }
-    }
-
-    if (targetBuiltIndex === undefined && leaked.replyToRawTarget && feedComments.length > 0) {
-      const targetChar = matchCharacterByFuzzyRef(leaked.replyToRawTarget, activeChars);
+    if (explicitTargetRef && feedComments.length > 0) {
+      const targetChar = matchCharacterByFuzzyRef(explicitTargetRef, activeChars);
       if (targetChar) {
         for (let b = feedComments.length - 1; b >= 0; b--) {
           if (feedComments[b].authorId === targetChar.id) {
@@ -342,8 +437,21 @@ function buildSanitizedCommentBatch(params: {
           }
         }
       }
-      if (targetBuiltIndex === undefined) {
-        targetBuiltIndex = feedComments.length - 1;
+    }
+
+    if (targetBuiltIndex === undefined) {
+      const candidateIdx =
+        typeof raw.replyToIndex === 'number' && Number.isInteger(raw.replyToIndex)
+          ? raw.replyToIndex
+          : leaked.replyToIndex;
+
+      if (typeof candidateIdx === 'number' && candidateIdx >= 0) {
+        const mapped = rawIndexToBuiltIndex.get(candidateIdx);
+        if (mapped !== undefined && mapped < feedComments.length) {
+          targetBuiltIndex = mapped;
+        } else if (candidateIdx < feedComments.length) {
+          targetBuiltIndex = candidateIdx;
+        }
       }
     }
 
@@ -363,6 +471,22 @@ function buildSanitizedCommentBatch(params: {
 
     const authorId = resolvedAuthor?.id ?? fallbackPlayer?.id ?? 'player';
 
+    // Check vocative addressee in text to ensure @handle matches who the speaker actually addressed
+    const vocativeTargetId = detectNamedAddresseeId(raw.text, allCandidates, authorId);
+    if (vocativeTargetId) {
+      if (fallbackPlayer && vocativeTargetId === fallbackPlayer.id) {
+        // Talking directly to post author / player rather than an earlier commenter
+        targetBuiltIndex = undefined;
+      } else {
+        for (let b = feedComments.length - 1; b >= 0; b--) {
+          if (feedComments[b].authorId === vocativeTargetId) {
+            targetBuiltIndex = b;
+            break;
+          }
+        }
+      }
+    }
+
     // Never allow a character to reply to themselves
     const finalTargetIndex =
       targetBuiltIndex !== undefined && feedComments[targetBuiltIndex]?.authorId !== authorId
@@ -378,10 +502,14 @@ function buildSanitizedCommentBatch(params: {
     const cleanText = sanitizeAiCommentText(raw.text, replyHandle);
     if (!cleanText) continue;
 
+    // Never allow duplicate or recycled comments in the same thread
+    if (isDuplicateCommentText(cleanText, seenTexts)) continue;
+
     const builtIndex = feedComments.length;
     rawIndexToBuiltIndex.set(i, builtIndex);
     usedCounts.set(authorId, (usedCounts.get(authorId) ?? 0) + 1);
     lastAuthorId = authorId;
+    seenTexts.push(cleanText);
 
     feedComments.push({
       id: `${prefix}-${Date.now()}-${builtIndex}`,
@@ -514,8 +642,17 @@ export async function generatePostReactions(input: {
 
   const loreRules = buildUniverseLoreRules(input.universeName, input.currentActTitle);
   const mentionLower = input.postContent.toLowerCase();
+  const prunedPromptCast = pruneCastForAiContext({
+    characters: activeChars,
+    referenceText: input.postContent,
+    participatingIds: dmCandidate ? [dmCandidate.id] : [],
+    maxAdditionalRelevant: isGossipGirlPost ? 24 : 4,
+    minNonNewsCount: isGossipGirlPost ? Math.min(26, nonNews.length) : Math.min(8, nonNews.length),
+    includeNewsAccounts: !isGossipGirlPost,
+    maxNewsAccounts: 2,
+  });
   const richBioIds = new Set<string>();
-  for (const c of activeChars) {
+  for (const c of prunedPromptCast) {
     if (
       c.id === dmCandidate?.id ||
       mentionLower.includes(c.name.toLowerCase().split(' ')[0]) ||
@@ -524,7 +661,7 @@ export async function generatePostReactions(input: {
       richBioIds.add(c.id);
     }
   }
-  const castSummary = formatCompactCastList(activeChars, richBioIds);
+  const castSummary = formatCompactCastList(prunedPromptCast, richBioIds);
 
   const schema = {
     type: Type.OBJECT,
@@ -537,7 +674,7 @@ export async function generatePostReactions(input: {
             authorId: { type: Type.STRING },
             text: {
               type: Type.STRING,
-              description: 'Natural English comment text (full reaction sentence, never a bare number or index).',
+              description: 'Punchy 1-2 sentence natural English comment (never a bare number or index).',
             },
             replyToIndex: {
               type: Type.INTEGER,
@@ -583,7 +720,7 @@ export async function generatePostReactions(input: {
             authorId: { type: Type.STRING },
             text: {
               type: Type.STRING,
-              description: 'Natural English reaction text (never a bare number or index).',
+              description: 'Punchy 1-2 sentence reaction text (never a bare number or index).',
             },
             replyToIndex: {
               type: Type.INTEGER,
@@ -611,18 +748,19 @@ export async function generatePostReactions(input: {
     newsLeakReactions?: Array<{ authorId: string; text: string; replyToIndex?: number }>;
     proactiveDmText?: string;
   }>({
+    tier: 'tier1_social',
     systemInstruction: `You are the fast social simulation engine for STATUS: PULSE. ${INTERNET_VOICE_RULE}
 ${loreRules}
 ${ANONYMOUS_NEWS_TRUTH_RULE}
 ${NPC_COMMENT_INTERACTION_RULE}
-Generate realistic comment threads where cast members react authentically based on their Character Personality, Bio, and Bond Tag, AND actively reply to each other (supporting, mocking, or arguing via replyToIndex). Do not include @handle inside text when replyToIndex is set.
+Generate crisp, punchy 1-2 sentence social media comments where cast members react authentically based on their Character Personality, Bio, and Bond Tag, AND actively reply to each other (supporting, mocking, or arguing via replyToIndex). Only set replyToIndex when genuinely replying to that specific earlier commenter's line—leave replyToIndex unset when addressing the main post! Do not include @handle inside text when replyToIndex is set.
 ${
   isGossipGirlPost
     ? `CRITICAL GOSSIP GIRL SECRET IDENTITY RULE:
 - This post was published on the open anonymous "Gossip Girl" (@gossipgirl) account!
 - The player (${input.player.name}) secretly posted this blast using the open Gossip Girl account, BUT NONE OF THE NPCs KNOW OR SUSPECT THAT ${input.player.name} POSTED IT!
 - NPCs treat this as an official, shocking anonymous Gossip Girl blast (@gossipgirl). They react to the rumor/people mentioned in the blast, speculate who sent the tip to Gossip Girl, defend, mock, or argue with each other across ${targetComments} comments! Never say or imply that ${input.player.name} is Gossip Girl.`
-    : `School newspapers only break a newsLeak if the player's public post itself is genuinely huge/scandalous, and MUST stick strictly to what the player actually posted (NEVER fabricate sightings!). When shouldTriggerNewsLeak is true, generate up to ${newsTargetComments} distinct non-news cast replies under newsLeakReactions debating, supporting, and mocking each other!`
+    : `School newspapers only break a newsLeak if the player's public post itself is genuinely huge/scandalous, and MUST stick strictly to what the player actually posted (NEVER fabricate sightings!). When shouldTriggerNewsLeak is true, generate up to ${Math.min(newsTargetComments, 12)} distinct non-news cast replies under newsLeakReactions in this single response.`
 }
 RELATIONSHIP RULE: For relationshipChanges, evaluate whether the post significantly touches specific characters. Shift delta strictly in [-3, +3] (% on Friendship bar): 0 = minor/unrelated, +/-1 = light shoutout or shade, +/-2 = heartfelt defense/call-out, +/-3 = ONLY major public revelations, betrayals, or dramatic confessions.`,
     prompt: `Universe: ${input.universeName} (${input.universeSetting})
@@ -636,18 +774,18 @@ Blast Content: "${input.postContent}" ${input.hasImage ? '[Includes photo eviden
 Post: "${input.postContent}" ${input.hasImage ? '[Includes photo]' : ''}`
 }
 
-Active Unblocked Cast (${activeChars.length} accounts — vary across the whole cast!):
+Relevant Active Cast (${prunedPromptCast.length} accounts — vary speakers, never repeat the same character):
 ${castSummary}
 
 Instructions:
-1. Generate EXACTLY ${targetComments} (and NEVER more than ${isGossipGirlPost ? MAX_NEWS_AUTO_COMMENTS : MAX_STUDENT_AUTO_COMMENTS}) lively TikTok/Gen-Z comments from distinct cast members reflecting each speaker's Personality, Public Mask, Core Values, and What Draws Them To Player, with at least ${isGossipGirlPost ? 8 : 2} direct replies between NPCs (replyToIndex >= 0) where they support, mock, or argue with each other.${isGossipGirlPost ? ' Remember: NPCs think the anonymous Gossip Girl (@gossipgirl) posted this and have zero idea the player wrote it!' : ''}
+1. Generate EXACTLY ${targetComments} (and NEVER more than ${isGossipGirlPost ? MAX_NEWS_AUTO_COMMENTS : MAX_STUDENT_AUTO_COMMENTS}) short, punchy (1-2 sentence) comments from distinct cast members reflecting each speaker's Personality, Public Mask, Core Values, and What Draws Them To Player, with at least ${isGossipGirlPost ? 6 : 2} direct replies between NPCs (replyToIndex >= 0) where they support, mock, or argue with each other.${isGossipGirlPost ? ' Remember: NPCs think the anonymous Gossip Girl (@gossipgirl) posted this and have zero idea the player wrote it!' : ''}
 2. Compute repDelta (-6 to +8) and engagementQuality (0.2 to 1.0).
 3. Include relationshipChanges ONLY for characters meaningfully affected by this post, with delta strictly between -3 and +3 depending on situation gravity (e.g. aligning with or clashing with their Core Values/Triggers).
-4. Include thoughtUpdates for 2-4 reacting non-news characters giving their short private inner thought (1-2 sentences) strictly reacting to ${isGossipGirlPost ? 'this public Gossip Girl blast' : `what ${input.player.name} just publicly posted`}.
-5. ${isGossipGirlPost ? 'Because this post is ALREADY an anonymous Gossip Girl blast, set shouldTriggerNewsLeak=false.' : `ONLY if the player's actual public post is truly scandalous or campus-shaking (set shouldTriggerNewsLeak=false for ordinary everyday posts), set shouldTriggerNewsLeak=true using a News account (${newsAccounts.map((n) => n.id).join(', ') || 'none'}) reporting STRICTLY on what the player actually posted (ZERO invented sightings!), AND generate up to ${newsTargetComments} (NEVER more than ${MAX_NEWS_AUTO_COMMENTS}) distinct cast comments in newsLeakReactions debating, supporting, and roasting each other with replyToIndex.`}
+4. Include thoughtUpdates for 2-3 reacting non-news characters giving their short private inner thought (1-2 sentences) strictly reacting to ${isGossipGirlPost ? 'this public Gossip Girl blast' : `what ${input.player.name} just publicly posted`}.
+5. ${isGossipGirlPost ? 'Because this post is ALREADY an anonymous Gossip Girl blast, set shouldTriggerNewsLeak=false.' : `ONLY if the player's actual public post is truly scandalous or campus-shaking (set shouldTriggerNewsLeak=false for ordinary everyday posts), set shouldTriggerNewsLeak=true using a News account (${newsAccounts.map((n) => n.id).join(', ') || 'none'}) reporting STRICTLY on what the player actually posted (ZERO invented sightings!), AND generate 6-10 punchy distinct cast comments in newsLeakReactions in this single response.`}
 ${dmCandidate ? `6. Also write proactiveDmText: a quick 1-2 sentence private DM from ${dmCandidate.name} (${dmCandidate.id}, Bond: ${dmCandidate.specialDynamic}, DM intensity: ${dmCandidate.dmFrequency}) showing their Private Self (guard down, realistic interest/concern/teasing rather than hollow praise) ${isGossipGirlPost ? `messaging ${input.player.name} privately to talk about the new Gossip Girl blast without knowing ${input.player.name} wrote it.` : "reacting privately to the player's post."}` : ''}`,
     schema,
-    maxOutputTokens: 8192,
+    maxOutputTokens: isGossipGirlPost ? 3400 : 1600,
   });
 
   const validIds = new Set(activeChars.map((c) => c.id));
@@ -776,6 +914,7 @@ export async function generateDmReply(input: {
     relationshipDelta: number;
     thoughtBubble?: string;
   }>({
+    tier: 'tier2_conversations',
     systemInstruction: `Write realistic, fast, in-character private DMs for STATUS: PULSE. ${recipientIsNonGenZ ? voiceOverride : INTERNET_VOICE_RULE}
 ${loreRules}
 PRIVATE DM DEPTH RULE:
@@ -805,6 +944,7 @@ Write:
 2. relationshipDelta: integer strictly from -3 to +3 based on situation weight.
 3. thoughtBubble: ${input.recipient.name}'s private unfiltered inner thought right now (1-2 short sentences) reacting STRICTLY to this DM exchange with ${input.player.name}.`,
     schema,
+    maxOutputTokens: 512,
   });
 
   return {
@@ -976,6 +1116,7 @@ export async function generateActivityScene(input: {
     leakAuthorId: string;
     leakReactions?: Array<{ authorId: string; text: string; replyToIndex?: number }>;
   }>({
+    tier: 'tier3_narrative',
     systemInstruction: `You are the scene director for STATUS: PULSE. ${INTERNET_VOICE_RULE}
 ${loreRules}
 ${NPC_COMMENT_INTERACTION_RULE}
@@ -1005,6 +1146,7 @@ Produce:
 3. relationshipChanges (-3 to +3 per attendee based on gravity). Leave thoughtUpdates empty [].
 4. Choose an Anonymous News / Gossip Account from [${newsOptions || 'news'}] for leakAuthorId reporting ONLY what actually happened in this scene, plus 6-10 TikTok/Gen-Z internet comment reactions (${observerPool}) where commenters actively support, mock, or argue with each other via replyToIndex.`,
     schema,
+    maxOutputTokens: 3200,
   });
 
   const segments = parseActivitySegments(res.segments, {
@@ -1085,12 +1227,28 @@ export async function generateNextDayPulse(input: {
       : Math.max(4, npcs.length),
   );
 
-  const castSummary = formatCompactCastList(activeChars);
+  const featuredChars = shuffleSlice(npcs, 4);
+  const prunedDayCast = pruneCastForAiContext({
+    characters: activeChars,
+    participatingIds: [
+      ...featuredChars.map((c) => c.id),
+      ...(dmCandidate1 ? [dmCandidate1.id] : []),
+      ...(dmCandidate2 ? [dmCandidate2.id] : []),
+    ],
+    maxAdditionalRelevant: 18,
+    minNonNewsCount: Math.min(24, npcs.length),
+    includeNewsAccounts: true,
+    maxNewsAccounts: 2,
+  });
+  const castSummary = formatCompactCastList(prunedDayCast);
   const loreRules = buildUniverseLoreRules(input.universeName, input.currentActTitle);
-  const featuredNpcAuthors = shuffleSlice(npcs, 4).map((n) => `${n.id} (${n.name})`);
+  const featuredNpcAuthors = featuredChars.map((n) => `${n.id} (${n.name})`);
   const playerActionsSummary =
     input.recentPlayerActions && input.recentPlayerActions.length > 0
-      ? input.recentPlayerActions.map((a, i) => `${i + 1}. ${a}`).join('\n')
+      ? input.recentPlayerActions
+          .slice(0, 6)
+          .map((a, i) => `${i + 1}. ${a}`)
+          .join('\n')
       : 'Just arrived on campus and observed the timeline.';
 
   const schema = {
@@ -1162,13 +1320,14 @@ export async function generateNextDayPulse(input: {
     story: { authorId: string; caption: string; imageQuery?: string };
     unpromptedDms: Array<{ characterId: string; text: string }>;
   }>({
+    tier: 'tier1_social',
     systemInstruction: `Advance STATUS: PULSE to Day ${input.dayNumber}. ${INTERNET_VOICE_RULE}
 ${loreRules}
 ${ANONYMOUS_NEWS_TRUTH_RULE}
 ${NPC_COMMENT_INTERACTION_RULE}
 NPC DAILY LIFE RULE: NPCs post frequently about EVERYTHING—daily life, what they are doing right now, sports & training, school subjects, professors, essays, dorm food, crushes, and hallway drama.
 PHOTO RULE: For both feed posts and stories, include a concise 3-5 word Pinterest aesthetic imageQuery that strictly matches the post content or story caption and fits ${input.universeName} logically (e.g. potions bottles, quidditch pitch, LA rooftop, forest fog).
-SCHOOL NEWSPAPER & CAMPUS LIFE RULE: Anonymous news accounts (${news.map((n) => `${n.name} (${n.id})`).join(' / ')}) MUST cover general school/campus life (sports matches/tryouts, professors, exams, strict decrees, House Cup standings, campus events, or drama between OTHER NPCs). NEVER fabricate sightings, curfew breaks, or fake actions about ${input.player.name}! Post 0 MUST be a campus-life news/gazette/wire post by ${news[0]?.id ?? 'news'} with up to ${newsTargetCount} (NEVER more than ${MAX_NEWS_AUTO_COMMENTS}) distinct non-news student comments where characters actively reply to each other (supporting, mocking, and arguing via replyToIndex).`,
+SCHOOL NEWSPAPER & CAMPUS LIFE RULE: Anonymous news accounts (${news.map((n) => `${n.name} (${n.id})`).join(' / ')}) MUST cover general school/campus life (sports matches/tryouts, professors, exams, strict decrees, House Cup standings, campus events, or drama between OTHER NPCs). NEVER fabricate sightings, curfew breaks, or fake actions about ${input.player.name}! Post 0 MUST be a campus-life news/gazette/wire post by ${news[0]?.id ?? 'news'} with up to ${Math.min(newsTargetCount, 12)} (NEVER more than ${MAX_NEWS_AUTO_COMMENTS}) distinct non-news student comments where characters actively reply to each other (supporting, mocking, and arguing via replyToIndex).`,
     prompt: `Universe: ${input.universeName} (${input.universeSetting})
 Day ${input.dayNumber}${input.currentActTitle ? ` | Act: ${input.currentActTitle}` : ''}
 Protagonist (from New York): ${input.player.name} (${input.player.handle}), Followers: ${input.player.followers}, Rep: ${input.player.reputation}
@@ -1176,17 +1335,17 @@ Protagonist (from New York): ${input.player.name} (${input.player.handle}), Foll
 Recent Verified Public Feed Activity (for optional natural context ONLY — NEVER invent sightings or rumors about the player!):
 ${playerActionsSummary}
 
-Active Cast (${activeChars.length} accounts — pull diverse commentators across all houses/roles!):
+Active Cast (${prunedDayCast.length} accounts — vary speakers across posts!):
 ${castSummary}
 
 Instructions:
 1. Generate 4 posts with matching Pinterest imageQuery:
-   - Post 0: Campus-life report from ${news[0]?.id ?? 'news'} (${news[0]?.name ?? 'Campus Wire'}) with isLeak=true, leakHeadline, and content covering REAL general school/campus life (sports/Quidditch drama, professors & classes, exam/rule announcements, dining hall/campus events, or rivalries between OTHER students — NEVER invent fake sightings about ${input.player.name}!), plus up to ${newsTargetCount} (NEVER more than ${MAX_NEWS_AUTO_COMMENTS}) distinct Gen-Z/TikTok student comments where characters support, mock, and argue with each other via replyToIndex!
-   - Posts 1-3: Everyday autonomous posts from diverse cast members (consider ${featuredNpcAuthors.join(', ')}) posting about sports, training, classes, professors, homework, food, or daily life (isLeak=false), each with 4-${MAX_STUDENT_AUTO_COMMENTS} (STRICTLY max ${MAX_STUDENT_AUTO_COMMENTS}) lively TikTok/Gen-Z replies where characters actively support, mock, or argue with each other (use replyToIndex on at least 2 replies per post).
+   - Post 0: Campus-life report from ${news[0]?.id ?? 'news'} (${news[0]?.name ?? 'Campus Wire'}) with isLeak=true, leakHeadline, and content covering REAL general school/campus life (sports/Quidditch drama, professors & classes, exam/rule announcements, dining hall/campus events, or rivalries between OTHER students — NEVER invent fake sightings about ${input.player.name}!), plus 8-12 (NEVER more than ${MAX_NEWS_AUTO_COMMENTS}) crisp 1-2 sentence student comments where characters support, mock, and argue with each other via replyToIndex!
+   - Posts 1-3: Everyday autonomous posts from diverse cast members (consider ${featuredNpcAuthors.join(', ')}) posting about sports, training, classes, professors, homework, food, or daily life (isLeak=false), each with 5-${MAX_STUDENT_AUTO_COMMENTS} (STRICTLY max ${MAX_STUDENT_AUTO_COMMENTS}) punchy 1-2 sentence replies where characters actively support, mock, or argue with each other (use replyToIndex on at least 2 replies per post).
 2. Generate 1 Story update from an active non-news character with caption and matching imageQuery fitting ${input.universeName}.
 3. Generate unpromptedDms from: ${dmTargets.join(', ') || npcs[0]?.id}. Make sure at least ${dmTargets.length || 1} proactive DM(s) are included—written in their Private Self with genuine interest, banter, teasing, or check-in energy (never hollow cheerleading)!`,
     schema,
-    maxOutputTokens: 8192,
+    maxOutputTokens: 3400,
   });
 
   const validIds = new Set(activeChars.map((c) => c.id));
@@ -1292,12 +1451,28 @@ export async function generateAutonomousFeedBurst(input: {
       : Math.max(4, npcs.length),
   );
 
-  const castSummary = formatCompactCastList(activeChars);
+  const suggestedChars = shuffleSlice(npcs, 3);
+  const prunedPulseCast = pruneCastForAiContext({
+    characters: activeChars,
+    referenceText: input.recentPostsSummary,
+    participatingIds: [
+      ...suggestedChars.map((c) => c.id),
+      ...(dmCandidate ? [dmCandidate.id] : []),
+    ],
+    maxAdditionalRelevant: 16,
+    minNonNewsCount: Math.min(20, npcs.length),
+    includeNewsAccounts: true,
+    maxNewsAccounts: 2,
+  });
+  const castSummary = formatCompactCastList(prunedPulseCast);
   const loreRules = buildUniverseLoreRules(input.universeName, input.currentActTitle);
-  const suggestedSpeakers = shuffleSlice(npcs, 3).map((n) => `${n.id} (${n.name})`);
+  const suggestedSpeakers = suggestedChars.map((n) => `${n.id} (${n.name})`);
   const playerActionsSummary =
     input.recentPlayerActions && input.recentPlayerActions.length > 0
-      ? input.recentPlayerActions.map((a, i) => `${i + 1}. ${a}`).join('\n')
+      ? input.recentPlayerActions
+          .slice(0, 6)
+          .map((a, i) => `${i + 1}. ${a}`)
+          .join('\n')
       : 'Active on the campus timeline.';
 
   const schema = {
@@ -1378,34 +1553,35 @@ export async function generateAutonomousFeedBurst(input: {
     reactionsToExistingPosts: Array<{ postIndex: number; authorId: string; text: string }>;
     unpromptedDms: Array<{ characterId: string; text: string }>;
   }>({
+    tier: 'tier1_social',
     systemInstruction: `Simulate live autonomous internet activity on STATUS: PULSE. ${INTERNET_VOICE_RULE}
 ${loreRules}
 ${ANONYMOUS_NEWS_TRUTH_RULE}
 ${NPC_COMMENT_INTERACTION_RULE}
 NPCs post constantly about everything: daily life, sports & training, subjects, professors, essays, dining hall chaos, and school events.
 PHOTO RULE: For both newPosts and story, provide a concise 3-5 word Pinterest aesthetic imageQuery that strictly matches the post content or story caption and fits ${input.universeName} logically.
-CAMPUS NEWS WIRE RULE: Anonymous news/school newspaper accounts (${news.map((n) => `${n.name} (${n.id})`).join(' / ')}) MUST post about overall school/campus life (sports, Quidditch/team rivalries, professors, classes, exam/curfew announcements, campus events, or drama between OTHER NPCs). NEVER invent fake sightings, rumors, or off-screen actions about ${input.player.name}! Post 2 MUST be a campus-life news update (isLeak=true) with up to ${newsTargetCount} (NEVER more than ${MAX_NEWS_AUTO_COMMENTS}) distinct cast replies where characters actively support, mock, and argue with each other via replyToIndex.`,
+CAMPUS NEWS WIRE RULE: Anonymous news/school newspaper accounts (${news.map((n) => `${n.name} (${n.id})`).join(' / ')}) MUST post about overall school/campus life (sports, Quidditch/team rivalries, professors, classes, exam/curfew announcements, campus events, or drama between OTHER NPCs). NEVER invent fake sightings, rumors, or off-screen actions about ${input.player.name}! Post 2 MUST be a campus-life news update (isLeak=true) with up to ${Math.min(newsTargetCount, 12)} (NEVER more than ${MAX_NEWS_AUTO_COMMENTS}) distinct cast replies where characters actively support, mock, and argue with each other via replyToIndex.`,
     prompt: `Universe: ${input.universeName} (${input.universeSetting}) | Day ${input.dayNumber}
 Player (from New York): ${input.player.name} (${input.player.handle})
 
 Recent Verified Public Feed Activity (NEVER invent fake sightings or rumors about the player!):
 ${playerActionsSummary}
 
-Recent Feed Posts (0-based index):
+Recent Feed Posts (0-based index, last 6 max):
 ${input.recentPostsSummary}
 
-Active Cast (${activeChars.length} accounts — vary commentators across the full cast!):
+Active Cast (${prunedPulseCast.length} accounts — vary commentators!):
 ${castSummary}
 
 Instructions:
 1. Generate 3 brand-new posts with matching Pinterest imageQuery:
-   - Posts 0 & 1: Everyday life/sports/class/professor posts by diverse NPCs (try ${suggestedSpeakers.join(', ')}), isLeak=false, each with 4-${MAX_STUDENT_AUTO_COMMENTS} (STRICTLY max ${MAX_STUDENT_AUTO_COMMENTS}) TikTok/Gen-Z comments where characters actively support, mock, and argue with each other via replyToIndex.
-   - Post 2: Campus-life report from ${news[0]?.id ?? news[1]?.id ?? 'news'} (${news[0]?.name ?? 'Campus Wire'}), isLeak=true with leakHeadline, covering REAL general school life (sports/matches, professors/classes, rules, campus events, or other students' drama — NEVER fabricating sightings about ${input.player.name}!), plus up to ${newsTargetCount} (NEVER more than ${MAX_NEWS_AUTO_COMMENTS}) distinct Gen-Z student replies supporting, mocking, and arguing with each other via replyToIndex!
+   - Posts 0 & 1: Everyday life/sports/class/professor posts by diverse NPCs (try ${suggestedSpeakers.join(', ')}), isLeak=false, each with 5-${MAX_STUDENT_AUTO_COMMENTS} (STRICTLY max ${MAX_STUDENT_AUTO_COMMENTS}) punchy 1-2 sentence comments where characters actively support, mock, and argue with each other via replyToIndex.
+   - Post 2: Campus-life report from ${news[0]?.id ?? news[1]?.id ?? 'news'} (${news[0]?.name ?? 'Campus Wire'}), isLeak=true with leakHeadline, covering REAL general school life (sports/matches, professors/classes, rules, campus events, or other students' drama — NEVER fabricating sightings about ${input.player.name}!), plus 8-12 (NEVER more than ${MAX_NEWS_AUTO_COMMENTS}) crisp student replies supporting, mocking, and arguing with each other via replyToIndex!
 2. Generate 1 Story update from a non-news NPC with caption and matching imageQuery fitting ${input.universeName}.
-3. Generate 4 new reactionsToExistingPosts (postIndex 0..3) from different cast members reacting to the post or supporting/roasting/arguing with the thread.
+3. Generate 4 new reactionsToExistingPosts (postIndex 0..5) from different cast members reacting to the post or supporting/roasting/arguing with the thread.
 ${dmCandidate ? `4. Generate 1 proactive unpromptedDm from ${dmCandidate.id} (${dmCandidate.name}, DM:${dmCandidate.dmFrequency}) texting the player unprompted in their Private Self with grounded curiosity, banter, concern, or teasing (never hollow flattery).` : '4. Optionally include 1 proactive DM from an active NPC.'}`,
     schema,
-    maxOutputTokens: 8192,
+    maxOutputTokens: 3400,
   });
 
   const validIds = new Set(activeChars.map((c) => c.id));
@@ -1553,12 +1729,14 @@ export async function generateCustomCharacter(input: {
   };
 
   return generateJsonWithFallback({
+    tier: 'tier2_conversations',
     systemInstruction:
       'Create a vivid, psychologically grounded, original character profile in 100% English for STATUS: PULSE. Include 2-3 authentic coreValues, 2-3 realistic flawsAndTriggers, a sharp publicMaskVsPrivateSelf contrast, and a compelling whatDrawsThemToPlayer hook (avoid generic flattery).',
     prompt: `Universe: ${input.universeName} (${input.universeSetting})
 Concept: "${input.concept}"
 Return name, @handle, role, punchy Gen-Z social bio, personality, coreValues (2-3 principles), flawsAndTriggers (2-3 insecurities/blind spots), publicMaskVsPrivateSelf, whatDrawsThemToPlayer, specialDynamic, relationshipScore (-80 to 80), dmFrequency ("low" | "medium" | "high"), and isNewsAccount boolean.`,
     schema,
+    maxOutputTokens: 1024,
   });
 }
 
@@ -1657,11 +1835,13 @@ export async function generateCustomUniverse(input: {
   };
 
   return generateJsonWithFallback({
+    tier: 'tier2_conversations',
     systemInstruction:
       'Create a complete playable social media life-simulator universe in 100% English for STATUS: PULSE. Protagonist comes from New York. Include 6 characters: 5 psychologically grounded cast members (each with 2-3 coreValues, 2-3 flawsAndTriggers, publicMaskVsPrivateSelf, and whatDrawsThemToPlayer) + 1 Anonymous News Account (isNewsAccount=true).',
     prompt: `User Universe Idea: "${input.concept}"
 Generate universe name, tagline, setting, themeDescription, default protagonist from New York, 6 characters (with dmFrequency "low"|"medium"|"high" and deep character psychology fields), and an opening gossip post.`,
     schema,
+    maxOutputTokens: 3200,
   });
 }
 
@@ -1694,51 +1874,50 @@ export async function generateThreadReply(input: {
   const nonNews = activeChars.filter((c) => !c.isNewsAccount);
   const newsAccounts = activeChars.filter((c) => c.isNewsAccount);
 
-  // Identify focused characters whose full Bio + Personality must be surfaced:
-  // post author, replied-to character, recent thread participants, and characters mentioned by name/handle.
-  const richBioIds = new Set<string>();
-  if (input.postAuthorId) richBioIds.add(input.postAuthorId);
+  // Retain full ancestor chain of the replied-to branch PLUS recent comments (excluding the
+  // player's newest comment itself so it is clearly highlighted separately as the NEW message)
+  const priorComments = input.existingComments.filter((c) => c.id !== input.playerCommentId);
+  const contextWindowComments = buildThreadContextWindow(priorComments, input.replyToCommentId, 12);
+
+  // Prune cast to participating + mentioned + up to 4 most relevant characters for low latency & high accuracy
+  const participatingIds: string[] = [];
+  if (input.postAuthorId) participatingIds.push(input.postAuthorId);
   if (input.replyToHandle) {
-    const target = activeChars.find(
-      (c) => c.handle.toLowerCase() === input.replyToHandle!.toLowerCase(),
-    );
-    if (target) richBioIds.add(target.id);
+    const target = matchCharacterByFuzzyRef(input.replyToHandle, activeChars);
+    if (target) participatingIds.push(target.id);
   }
-  for (const existing of input.existingComments.slice(-8)) {
-    richBioIds.add(existing.authorId);
-  }
-  const commentLower = input.playerCommentText.toLowerCase();
-  for (const c of nonNews) {
-    if (
-      commentLower.includes(c.name.toLowerCase().split(' ')[0]) ||
-      commentLower.includes(c.handle.toLowerCase())
-    ) {
-      richBioIds.add(c.id);
-    }
-  }
-  // Ensure at least a handful of non-news cast members always have rich bio context
-  for (const c of nonNews.slice(0, 12)) {
-    richBioIds.add(c.id);
+  for (const existing of contextWindowComments) {
+    participatingIds.push(existing.authorId);
   }
 
-  const castSummary = formatCompactCastList(activeChars, richBioIds);
+  const prunedCast = pruneCastForAiContext({
+    characters: activeChars,
+    referenceText: `${input.postContent}\n${input.playerCommentText}`,
+    participatingIds,
+    maxAdditionalRelevant: 4,
+    minNonNewsCount: Math.min(8, nonNews.length),
+    includeNewsAccounts: true,
+    maxNewsAccounts: 1,
+  });
+  const richBioIds = new Set(prunedCast.map((c) => c.id));
+
+  const castSummary = formatCompactCastList(prunedCast, richBioIds);
   const loreRules = buildUniverseLoreRules(input.universeName, input.currentActTitle);
 
-  const recentThreadContext = input.existingComments
-    .slice(-8)
-    .map((c) => {
+  const threadHistoryText = contextWindowComments
+    .map((c, idx) => {
       const author =
         c.authorId === input.player.id || c.authorId === 'player'
           ? input.player
           : activeChars.find((ch) => ch.id === c.authorId);
-      const replyPrefix = c.replyToHandle ? ` [replying to ${c.replyToHandle}]` : '';
-      return `- ${author?.name ?? c.authorId} (${author?.handle ?? ''})${replyPrefix}: ${c.image ? '[Attached photo] ' : ''}"${c.text}"`;
+      const replyPrefix = c.replyToHandle ? ` -> replying to ${c.replyToHandle}` : '';
+      return `[#${idx + 1} ALREADY POSTED] ${author?.name ?? c.authorId} (${author?.handle ?? ''}, id:${author?.id ?? c.authorId})${replyPrefix}: ${c.image ? '[Attached photo] ' : ''}"${c.text}"`;
     })
     .join('\n');
 
   const postAuthor = activeChars.find((c) => c.id === input.postAuthorId);
   const repliedToChar = input.replyToHandle
-    ? activeChars.find((c) => c.handle.toLowerCase() === input.replyToHandle!.toLowerCase())
+    ? matchCharacterByFuzzyRef(input.replyToHandle, activeChars)
     : undefined;
 
   const schema = {
@@ -1749,21 +1928,24 @@ export async function generateThreadReply(input: {
         items: {
           type: Type.OBJECT,
           properties: {
-            authorId: { type: Type.STRING },
+            authorId: {
+              type: Type.STRING,
+              description: 'Exact character id from Active Cast of the speaker.',
+            },
             text: {
               type: Type.STRING,
-              description: 'Natural English Gen-Z reply text (never a bare number or index).',
+              description: 'BRAND-NEW 1-2 sentence reply reacting specifically to the newest comment. NEVER repeat prior thread lines or include @handles/numbers.',
             },
-            replyToIndex: {
-              type: Type.INTEGER,
-              description: 'Optional 0-based index of an earlier reply in this batch when chaining onto another NPC reply.',
+            replyTargetAuthorId: {
+              type: Type.STRING,
+              description: `Exact id of the person this comment is talking TO: use "${input.player.id}" when talking to ${input.player.name}, OR the exact authorId of an earlier speaker in THIS response batch when replying directly to that NPC.`,
             },
             replyingToPlayer: {
               type: Type.BOOLEAN,
-              description: 'True when replying directly to the player comment.',
+              description: `True whenever this comment is talking directly to ${input.player.name} (${input.player.handle}). False ONLY when talking directly to another NPC in this batch.`,
             },
           },
-          required: ['authorId', 'text'],
+          required: ['authorId', 'text', 'replyTargetAuthorId', 'replyingToPlayer'],
         },
       },
       relationshipChanges: {
@@ -1796,12 +1978,13 @@ export async function generateThreadReply(input: {
     required: ['comments'],
   };
 
-  const res = await generateJsonWithFallback<{
+  type RawThreadResponse = {
     comments: Array<{
       authorId: string;
       text: string;
-      replyToIndex?: number;
+      replyTargetAuthorId?: string;
       replyingToPlayer?: boolean;
+      replyToIndex?: number;
     }>;
     relationshipChanges?: Array<{ characterId: string; delta: number }>;
     thoughtUpdates?: Array<{ characterId: string; thought: string }>;
@@ -1809,109 +1992,176 @@ export async function generateThreadReply(input: {
     gossipAuthorId?: string;
     gossipHeadline?: string;
     gossipBody?: string;
-  }>({
-    systemInstruction: `You are the live conversation simulation engine for STATUS: PULSE. ${INTERNET_VOICE_RULE}
+  };
+
+  const buildSystemInstruction = (strictAntiRepeat: boolean) => `You are the live conversation simulation engine for STATUS: PULSE. ${INTERNET_VOICE_RULE}
 ${loreRules}
 ${ANONYMOUS_NEWS_TRUTH_RULE}
 ${NPC_COMMENT_INTERACTION_RULE}
-CRITICAL REPLY CHAIN RULE:
-- You MUST generate 2-4 active NPC replies that form a real back-and-forth REPLY CHAIN stemming directly from ${input.player.name}'s comment${input.hasImage ? ' (and attached photo!)' : ''}!
-- Comment 0 MUST have replyingToPlayer=true and reply directly to ${input.player.name} (${input.player.handle})${repliedToChar && !repliedToChar.isNewsAccount ? ` — ideally from ${repliedToChar.name} (${repliedToChar.id}) since the player replied to them!` : postAuthor && !postAuthor.isNewsAccount ? ` — ideally from ${postAuthor.name} (${postAuthor.id}) or an active thread participant!` : ''}.
-- Subsequent replies (Comments 1-3) MUST either reply directly to ${input.player.name} (replyingToPlayer=true) OR chain onto Comment 0 / an earlier reply in this batch (replyingToPlayer=false, replyToIndex=0 or 1) to SUPPORT, MOCK, or ARGUE with what ${input.player.name} or the previous NPC just said!
-- Do NOT include @handle inside text; the UI renders @handle automatically from reply targeting.
+CRITICAL CONTEXT RETENTION, ZERO-DUPLICATION & ACCURATE TAGGING RULES:
+1. ZERO REPETITION (MANDATORY): Every reply you write MUST be 100% BRAND-NEW and directly react to the specific words and ideas in ${input.player.name}'s LATEST NEW COMMENT below. NEVER copy, recycle, or paraphrase any sentence from the ALREADY POSTED THREAD HISTORY!${strictAntiRepeat ? ' STRICT RETRY: Your previous attempt repeated existing lines—write COMPLETELY DIFFERENT words and reactions right now!' : ''}
+2. ACCURATE TARGETING (NEVER TAG THE WRONG PERSON):
+   - If the NPC's reply is responding to ${input.player.name} (about what ${input.player.name} just said), set replyingToPlayer=true AND replyTargetAuthorId="${input.player.id}"!
+   - ONLY set replyingToPlayer=false and replyTargetAuthorId="<earlier_npc_id>" if the NPC is literally addressing THAT SPECIFIC earlier NPC's new comment (e.g. mocking or backing up what that NPC just said). NEVER tag another NPC when the reply is actually meant for ${input.player.name}!
+3. REPLY CHAIN FLOW:
+   - Generate 2-4 crisp, punchy (1-2 sentence) replies from DIFFERENT characters.
+   - Comment 0 MUST reply directly to ${input.player.name} (replyingToPlayer=true, replyTargetAuthorId="${input.player.id}")${repliedToChar && !repliedToChar.isNewsAccount ? ` — ideally from ${repliedToChar.name} (${repliedToChar.id}) since the player replied to them` : postAuthor && !postAuthor.isNewsAccount ? ` — ideally from ${postAuthor.name} (${postAuthor.id}) or an active participant` : ''}.
+   - Comments 1-3 can either reply directly to ${input.player.name} (replyingToPlayer=true, replyTargetAuthorId="${input.player.id}") OR react to one of the brand-new NPC comments in THIS batch (replyingToPlayer=false, replyTargetAuthorId="<that_npc_id>").
+   - Do NOT write @handle inside "text"; the UI renders the blue @handle automatically from replyTargetAuthorId.
 RELATIONSHIP & THOUGHT RULE:
-- In relationshipChanges, evaluate whether the player's comment meaningfully shifted things with specific NPCs (e.g. defending them, flirting, publicly roasting/exposing them, making a huge confession). Delta is in PERCENT strictly [-3, +3]: 0 = ordinary remark, +/-1 = light warmth or jab, +/-2 = heartfelt defense/support or sharp burn, +/-3 = ONLY huge dramatic bombshell or deep confession.
-- In thoughtUpdates, write the private inner thought (1-2 short sentences) for each replying character right after reading the player's public comment.
+- In relationshipChanges, delta is in PERCENT strictly [-3, +3]: 0 = ordinary remark, +/-1 = light warmth or jab, +/-2 = heartfelt defense/support or sharp burn, +/-3 = ONLY huge dramatic bombshell or deep confession.
+- In thoughtUpdates, write a fresh 1-2 sentence inner thought for each replying character reacting to ${input.player.name}'s LATEST comment.
 ANONYMOUS GOSSIP RULE:
-- Set shouldTriggerGossip=false for normal comments. ONLY set shouldTriggerGossip=true if the player's actual comment drops a massive public bombshell/scandal, and report STRICTLY on what the player actually wrote (NEVER invent off-screen sightings!).`,
-    prompt: `Universe: ${input.universeName} (${input.universeSetting})
+- Set shouldTriggerGossip=false for normal comments. ONLY set shouldTriggerGossip=true if the player's actual comment drops a massive public bombshell/scandal.`;
+
+  const promptBody = `Universe: ${input.universeName} (${input.universeSetting})${input.currentActTitle ? ` | ${input.currentActTitle}` : ''}
 ${postAuthor ? `Post Author: ${postAuthor.name} (${postAuthor.handle})` : ''}
-Post: "${input.postContent}"
-${recentThreadContext ? `Recent Thread:\n${recentThreadContext}\n` : ''}
-Player ${input.player.name} (${input.player.handle})${input.replyToHandle ? ` replying to ${input.replyToHandle}` : ''} just commented${input.hasImage ? ' [WITH ATTACHED PHOTO]' : ''}:
+Original Post: "${input.postContent}"
+
+${threadHistoryText ? `=== PREVIOUSLY POSTED THREAD HISTORY (ALREADY ON SCREEN — FOR CONTEXT ONLY, DO NOT REPEAT ANY OF THESE LINES) ===\n${threadHistoryText}\n` : ''}
+=== LATEST NEW COMMENT TO RESPOND TO RIGHT NOW ===
+${input.player.name} (${input.player.handle}, id:${input.player.id})${input.replyToHandle ? ` replying to ${input.replyToHandle}` : ''}${input.hasImage ? ' [WITH ATTACHED PHOTO]' : ''}:
 "${input.playerCommentText}"
 
-Active Cast (check Personality + Bio + Values + Bond strictly for authentic Gen-Z voice):
+Relevant Active Cast (use exact id values):
 ${castSummary}
 
-Generate 2-4 active NPC replies forming a real reply chain off ${input.player.name}'s comment${input.hasImage ? ' and photo' : ''} (where Comment 0 replies directly to ${input.player.handle}, and other NPCs jump in to reply to ${input.player.handle} or support/mock/argue with each other via replyToIndex), plus situational relationshipChanges (-3 to +3) and thoughtUpdates.`,
-    schema,
-  });
+Write 2-4 BRAND-NEW, original replies specifically reacting to "${input.playerCommentText}" (never repeating any line from the thread history above), making sure every reply's replyTargetAuthorId accurately matches who the comment is actually addressing!`;
 
+  const existingTexts = priorComments.map((c) => c.text);
+  const allCandidates = [input.player, ...activeChars.filter((c) => c.id !== input.player.id)];
   const nonNewsPool = nonNews.length > 0 ? nonNews : activeChars;
   const fallbackPool = nonNewsPool.length > 0 ? nonNewsPool : [input.player];
 
-  const comments: FeedComment[] = [];
-  const usedCounts = new Map<string, number>();
-  const rawIndexToBuiltIndex = new Map<number, number>();
-  let lastAuthorId: string | undefined;
-  const rawList = res.comments ?? [];
+  const parseReplies = (rawResponse: RawThreadResponse): FeedComment[] => {
+    const built: FeedComment[] = [];
+    const usedCounts = new Map<string, number>();
+    const seenTexts = [...existingTexts];
+    let lastAuthorId: string | undefined;
 
-  for (let i = 0; i < rawList.length; i++) {
-    const raw = rawList[i];
-    if (!raw?.text) continue;
+    for (let i = 0; i < (rawResponse.comments ?? []).length; i++) {
+      const raw = rawResponse.comments[i];
+      if (!raw?.text) continue;
 
-    const leaked = parseLeakedReplyMetadata(raw.text);
-    const candidateIdx =
-      typeof raw.replyToIndex === 'number' && Number.isInteger(raw.replyToIndex)
-        ? raw.replyToIndex
-        : leaked.replyToIndex;
+      const leaked = parseLeakedReplyMetadata(raw.text);
+      const resolvedSpeaker = resolveCommentSpeaker({
+        rawAuthorId: raw.authorId,
+        activeChars,
+        fallbackPool,
+        usedCounts,
+        lastAuthorId,
+        seedIndex: i,
+        maxPerSpeaker: 1,
+      });
+      const authorId = resolvedSpeaker?.id ?? fallbackPool[i % fallbackPool.length].id;
 
-    let targetBuiltIndex: number | undefined;
-    if (i > 0 && !raw.replyingToPlayer && typeof candidateIdx === 'number' && candidateIdx >= 0) {
-      const mapped = rawIndexToBuiltIndex.get(candidateIdx);
-      if (mapped !== undefined && mapped < comments.length) {
-        targetBuiltIndex = mapped;
-      } else if (candidateIdx < comments.length) {
-        targetBuiltIndex = candidateIdx;
+      // Determine exact target person cleanly:
+      // 1. Check explicit vocative name in text (e.g. "Pansy, ..." or "..., Blair.")
+      // 2. Else respect replyingToPlayer / replyTargetAuthorId
+      // 3. Always default to playerCommentId unless targeting an earlier DIFFERENT speaker in this batch
+      const vocativeId = detectNamedAddresseeId(raw.text, allCandidates, authorId);
+      let replyTarget: FeedComment | undefined;
+
+      const resolveBatchTargetByCharId = (charId: string): FeedComment | undefined => {
+        if (charId === authorId || charId === input.player.id || charId === 'player') {
+          return undefined;
+        }
+        for (let b = built.length - 1; b >= 0; b--) {
+          if (built[b].authorId === charId) return built[b];
+        }
+        return undefined;
+      };
+
+      if (i === 0) {
+        // First reply always answers the player directly
+        replyTarget = undefined;
+      } else if (vocativeId) {
+        if (vocativeId === input.player.id || vocativeId === 'player') {
+          replyTarget = undefined;
+        } else {
+          replyTarget = resolveBatchTargetByCharId(vocativeId);
+        }
+      } else {
+        const rawTargetRef = raw.replyTargetAuthorId?.trim() || leaked.replyToRawTarget;
+        const targetLower = rawTargetRef?.toLowerCase();
+        const explicitlyTargetsPlayer =
+          raw.replyingToPlayer === true ||
+          targetLower === 'player' ||
+          targetLower === input.player.id.toLowerCase() ||
+          targetLower === input.player.handle.toLowerCase() ||
+          targetLower === input.player.handle.toLowerCase().replace(/^@/, '') ||
+          targetLower === input.player.name.toLowerCase();
+
+        if (!explicitlyTargetsPlayer && rawTargetRef) {
+          const matchedTarget = matchCharacterByFuzzyRef(rawTargetRef, allCandidates);
+          if (matchedTarget && matchedTarget.id !== input.player.id) {
+            replyTarget = resolveBatchTargetByCharId(matchedTarget.id);
+          }
+        } else if (
+          !explicitlyTargetsPlayer &&
+          typeof raw.replyToIndex === 'number' &&
+          raw.replyToIndex >= 0 &&
+          raw.replyToIndex < built.length &&
+          built[raw.replyToIndex].authorId !== authorId
+        ) {
+          replyTarget = built[raw.replyToIndex];
+        }
       }
+
+      const replyAuthor = replyTarget
+        ? activeChars.find((c) => c.id === replyTarget.authorId)
+        : undefined;
+      const chainsToPlayer = !replyTarget;
+      const replyHandle = normalizeHandle(
+        chainsToPlayer ? input.player.handle : replyAuthor?.handle,
+      );
+      const replyToCommentId = chainsToPlayer ? input.playerCommentId : replyTarget?.id;
+
+      const cleanText = sanitizeAiCommentText(raw.text, replyHandle);
+      if (!cleanText) continue;
+
+      // Hard server-side anti-duplication guard against prior thread history & current batch
+      if (isDuplicateCommentText(cleanText, seenTexts)) continue;
+
+      usedCounts.set(authorId, (usedCounts.get(authorId) ?? 0) + 1);
+      lastAuthorId = authorId;
+      seenTexts.push(cleanText);
+
+      built.push({
+        id: `thread-reply-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 5)}`,
+        authorId,
+        text: cleanText,
+        timestamp: 'Just now',
+        replyToCommentId,
+        replyToHandle: replyHandle,
+        likes: Math.floor(10 + Math.random() * 80),
+      });
     }
 
-    const preliminaryTarget =
-      targetBuiltIndex !== undefined ? comments[targetBuiltIndex] : undefined;
+    return built;
+  };
 
-    const resolvedSpeaker = resolveCommentSpeaker({
-      rawAuthorId: raw.authorId,
-      activeChars,
-      fallbackPool,
-      usedCounts,
-      lastAuthorId,
-      replyTargetAuthorId: preliminaryTarget?.authorId,
-      seedIndex: i,
-      maxPerSpeaker: 1,
+  let res = await generateJsonWithFallback<RawThreadResponse>({
+    tier: 'tier1_social',
+    systemInstruction: buildSystemInstruction(false),
+    prompt: promptBody,
+    schema,
+    maxOutputTokens: 1000,
+  });
+
+  let comments = parseReplies(res);
+
+  // If the model accidentally parroted prior thread comments and everything was filtered out,
+  // run one fast retry with an explicit anti-duplication override.
+  if (comments.length === 0) {
+    res = await generateJsonWithFallback<RawThreadResponse>({
+      tier: 'tier1_social',
+      systemInstruction: buildSystemInstruction(true),
+      prompt: `${promptBody}\n\nIMPORTANT: Every reply MUST use completely fresh wording reacting specifically to "${input.playerCommentText}" — do NOT reuse any phrase from the earlier thread!`,
+      schema,
+      maxOutputTokens: 1000,
     });
-    const authorId = resolvedSpeaker?.id ?? fallbackPool[i % fallbackPool.length].id;
-
-    // Never allow self-reply; fall back to chaining onto the player's comment
-    const replyTarget =
-      preliminaryTarget && preliminaryTarget.authorId !== authorId
-        ? preliminaryTarget
-        : undefined;
-    const replyAuthor = replyTarget
-      ? activeChars.find((c) => c.id === replyTarget.authorId)
-      : undefined;
-    const chainsToPlayer = !replyTarget;
-    const replyHandle = normalizeHandle(
-      chainsToPlayer ? input.player.handle : replyAuthor?.handle,
-    );
-    const replyToCommentId = chainsToPlayer ? input.playerCommentId : replyTarget?.id;
-
-    const cleanText = sanitizeAiCommentText(raw.text, replyHandle);
-    if (!cleanText) continue;
-
-    rawIndexToBuiltIndex.set(i, comments.length);
-    usedCounts.set(authorId, (usedCounts.get(authorId) ?? 0) + 1);
-    lastAuthorId = authorId;
-
-    comments.push({
-      id: `thread-reply-${Date.now()}-${i}`,
-      authorId,
-      text: cleanText,
-      timestamp: 'Just now',
-      replyToCommentId,
-      replyToHandle: replyHandle,
-      likes: Math.floor(10 + Math.random() * 80),
-    });
+    comments = parseReplies(res);
   }
 
   const nonNewsIds = new Set(nonNews.map((n) => n.id));
@@ -1978,13 +2228,14 @@ export async function generateCharacterThought(input: {
 
   const actionsBlock =
     input.recentPlayerActions.length > 0
-      ? input.recentPlayerActions.slice(0, 8).map((a) => `- ${a}`).join('\n')
+      ? input.recentPlayerActions.slice(0, 6).map((a) => `- ${a}`).join('\n')
       : '- No recent public feed posts yet; just observing the timeline.';
 
   const voiceOverride = getIndividualVoiceOverride(input.character);
   const charIsNonGenZ = isNonGenZCharacter(input.character);
 
   const res = await generateJsonWithFallback<{ thought: string }>({
+    tier: 'tier1_social',
     systemInstruction: `You write a short, raw, unfiltered inner monologue Thought Bubble for a character in STATUS: PULSE. ${charIsNonGenZ ? voiceOverride : INTERNET_VOICE_RULE}
 ${loreRules}
 STRICT KNOWLEDGE ISOLATION RULE (CRITICAL):
@@ -2007,6 +2258,7 @@ ${input.recentConversationSummary ? `\nDirect DM Thread STRICTLY Between ${input
 
 Write ${input.character.name}'s current inner Thought Bubble based ONLY on the public feed posts/comments and direct DMs with ${input.character.name} above.`,
     schema,
+    maxOutputTokens: 256,
   });
 
   return {

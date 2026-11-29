@@ -133,23 +133,31 @@ export default function FeedComposer({
 
   const handlePostSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!postText.trim()) {
+    const trimmedContent = postText.trim();
+    if (!trimmedContent) {
       setPostError('Write something before posting.');
       return;
     }
+    const imageToSend = postImage || undefined;
+    const asGossipGirl = postAsGossipGirl && Boolean(gossipGirlAccount);
+    const headlineToSend = postAsGossipGirl ? gossipHeadline.trim() || undefined : undefined;
+
     setPostError('');
     setIsPosting(true);
+    // Clear composer immediately for 0ms optimistic publishing feel
+    setPostText('');
+    setGossipHeadline('');
+    setPostImage('');
+    setCustomImageUrl('');
+    setShowImageInputs(false);
+
     try {
-      await onPublishPost(postText.trim(), postImage || undefined, {
-        asGossipGirl: postAsGossipGirl && Boolean(gossipGirlAccount),
-        leakHeadline: postAsGossipGirl ? gossipHeadline.trim() || undefined : undefined,
+      await onPublishPost(trimmedContent, imageToSend, {
+        asGossipGirl,
+        leakHeadline: headlineToSend,
       });
-      setPostText('');
-      setGossipHeadline('');
-      setPostImage('');
-      setCustomImageUrl('');
-      setShowImageInputs(false);
     } catch (err) {
+      setPostText(trimmedContent);
       setPostError(err instanceof Error ? err.message : 'Could not publish post.');
     } finally {
       setIsPosting(false);

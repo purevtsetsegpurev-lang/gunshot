@@ -574,3 +574,148 @@ test('Theodore Nott and Cedric Diggory profiles enforce dark/reserved and articu
   }
 });
 
+test('3-tier AI model routing matches exact tier priorities, thinking levels, and excludes all 0-quota models', async () => {
+  const {
+    MODEL_TIERS,
+    PROHIBITED_ZERO_QUOTA_MODELS,
+    getThinkingConfigForModel,
+  } = await import('./server/ai-engine');
+
+  assert.deepEqual(
+    MODEL_TIERS.tier1_social.models,
+    ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-2.5-flash-lite'],
+  );
+  assert.deepEqual(
+    MODEL_TIERS.tier2_conversations.models,
+    ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'],
+  );
+  assert.deepEqual(
+    MODEL_TIERS.tier3_narrative.models,
+    [
+      'gemini-4-hydrogen',
+      'gemini-3.8-flash',
+      'gemini-3.6-flash',
+      'gemini-3-flash',
+      'gemini-2.5-flash',
+      'gemini-3.5-flash-lite',
+    ],
+  );
+
+  // Never call any 0-quota model in any tier
+  const allConfiguredModels = [
+    ...MODEL_TIERS.tier1_social.models,
+    ...MODEL_TIERS.tier2_conversations.models,
+    ...MODEL_TIERS.tier3_narrative.models,
+  ];
+  for (const forbidden of [
+    'gemini-3.1-pro',
+    'gemini-2.5-pro',
+    'gemini-2-flash',
+    'gemini-4-carbon',
+    'gemini-4-argon',
+  ]) {
+    assert.ok(PROHIBITED_ZERO_QUOTA_MODELS.has(forbidden));
+    assert.equal(allConfiguredModels.includes(forbidden), false, `Tier list must never include ${forbidden}`);
+  }
+
+  // Thinking level routing: MINIMAL on Tier 1/2 Gemini 3+, LOW on Tier 3 (and gemini-4-hydrogen), omitted on Gemini 2.5
+  assert.deepEqual(getThinkingConfigForModel('gemini-3.5-flash-lite', 'MINIMAL'), {
+    thinkingLevel: 'MINIMAL',
+  });
+  assert.deepEqual(getThinkingConfigForModel('gemini-3.8-flash', 'MINIMAL'), {
+    thinkingLevel: 'MINIMAL',
+  });
+  assert.deepEqual(getThinkingConfigForModel('gemini-4-hydrogen', 'LOW'), {
+    thinkingLevel: 'LOW',
+  });
+  assert.equal(getThinkingConfigForModel('gemini-2.5-flash-lite', 'MINIMAL'), undefined);
+  assert.equal(getThinkingConfigForModel('gemini-2.5-flash', 'LOW'), undefined);
+});
+
+test('isDuplicateCommentText blocks repeated verbatim and near-duplicate replies while allowing fresh responses', async () => {
+  const { isDuplicateCommentText } = await import('./game-rules');
+
+  const prior = [
+    'The arrogance is actually refreshing, even if you are just bluffing to save face in front of these commoners.',
+    "As if you could code a network that doesn't even exist, please give it a rest because it's getting embarrassing for everyone involved.",
+    "Pansy, you've been spiraling all night and it's honestly just sad at this point, go drink some pumpkin juice.",
+  ];
+
+  // Exact verbatim repeat
+  assert.equal(
+    isDuplicateCommentText(
+      'The arrogance is actually refreshing, even if you are just bluffing to save face in front of these commoners.',
+      prior,
+    ),
+    true,
+  );
+  // Repeat with @handle prefix
+  assert.equal(
+    isDuplicateCommentText(
+      "@b.waldorf As if you could code a network that doesn't even exist, please give it a rest because it's getting embarrassing for everyone involved.",
+      prior,
+    ),
+    true,
+  );
+  // Near-duplicate rephrasing with same wording
+  assert.equal(
+    isDuplicateCommentText(
+      "Pansy, you've been spiraling all night and it's honestly just sad at this point, go drink pumpkin juice!",
+      prior,
+    ),
+    true,
+  );
+  // Genuinely new follow-up comment
+  assert.equal(
+    isDuplicateCommentText(
+      "Wait if you actually have an admin delete button, prove it and wipe Draco's post history right now.",
+      prior,
+    ),
+    false,
+  );
+});
+
+test('buildThreadContextWindow preserves full ancestor chain even in long comment threads', async () => {
+  const { buildThreadContextWindow } = await import('./game-rules');
+
+  const comments = [
+    { id: 'c0', authorId: 'player', text: 'do you want me to delete you?' },
+    { id: 'c1', authorId: 'hp-draco', text: 'Bluffing.', replyToCommentId: 'c0' },
+    ...Array.from({ length: 18 }, (_, i) => ({
+      id: `filler-${i}`,
+      authorId: `npc-${i}`,
+      text: `Unrelated comment ${i}`,
+    })),
+    { id: 'c2', authorId: 'player', text: 'well as an admin I can click delete', replyToCommentId: 'c1' },
+  ];
+
+  const windowed = buildThreadContextWindow(comments, 'c2', 8);
+  assert.equal(windowed.length, 8);
+  const ids = windowed.map((c) => c.id);
+  assert.ok(ids.includes('c0'), 'Root ancestor c0 must be preserved');
+  assert.ok(ids.includes('c1'), 'Direct parent c1 must be preserved');
+  assert.ok(ids.includes('c2'), 'Target player comment c2 must be preserved');
+  assert.equal(ids[0], 'c0');
+  assert.equal(ids[ids.length - 1], 'c2');
+});
+
+test('pruneCastForAiContext keeps participating and mentioned characters plus up to N relevant cast members', async () => {
+  const { pruneCastForAiContext } = await import('./game-rules');
+
+  const pruned = pruneCastForAiContext({
+    characters: HP_CHARACTERS,
+    participatingIds: ['hp-pansy', 'hp-ginny'],
+    referenceText: 'Wait why is @theo.nott quiet about this?',
+    maxAdditionalRelevant: 4,
+    maxNewsAccounts: 2,
+  });
+
+  const ids = new Set(pruned.map((c) => c.id));
+  assert.ok(ids.has('hp-pansy'), 'Participating character must be kept');
+  assert.ok(ids.has('hp-ginny'), 'Participating character must be kept');
+  assert.ok(ids.has('hp-theo'), 'Mentioned character by handle must be kept');
+  assert.ok(pruned.length <= 9, `Pruned cast should be compact (got ${pruned.length})`);
+  assert.ok(pruned.length < HP_CHARACTERS.length / 4, 'Pruned cast must sharply reduce 70+ cast size');
+});
+
+

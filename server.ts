@@ -35,7 +35,8 @@ async function bootstrap() {
     });
   });
 
-  app.post('/api/ai/post-reactions', async (req: Request, res: Response) => {
+  // Tier 1 — High-Speed Social Feed & Public Reactions
+  const handlePostReactions = async (req: Request, res: Response) => {
     try {
       setRuntimeApiKey(req.headers['x-gemini-api-key'] as string);
       const data = await generatePostReactions(req.body);
@@ -44,9 +45,12 @@ async function bootstrap() {
       const message = err instanceof Error ? err.message : 'Failed to generate post reactions.';
       res.status(500).json({ error: message });
     }
-  });
+  };
+  app.post('/api/ai/post-reactions', handlePostReactions);
+  app.post('/api/react-post', handlePostReactions);
 
-  app.post('/api/ai/dm', async (req: Request, res: Response) => {
+  // Tier 2 — Nuanced DMs & Character Creation
+  const handleDmReply = async (req: Request, res: Response) => {
     try {
       setRuntimeApiKey(req.headers['x-gemini-api-key'] as string);
       const data = await generateDmReply(req.body);
@@ -55,9 +59,12 @@ async function bootstrap() {
       const message = err instanceof Error ? err.message : 'Failed to generate DM reply.';
       res.status(500).json({ error: message });
     }
-  });
+  };
+  app.post('/api/ai/dm', handleDmReply);
+  app.post('/api/dm-reply', handleDmReply);
 
-  app.post('/api/ai/activity', async (req: Request, res: Response) => {
+  // Tier 3 — Long-Form Activities & Story Scenes
+  const handleActivityScene = async (req: Request, res: Response) => {
     try {
       setRuntimeApiKey(req.headers['x-gemini-api-key'] as string);
       const data = await generateActivityScene(req.body);
@@ -66,8 +73,12 @@ async function bootstrap() {
       const message = err instanceof Error ? err.message : 'Failed to generate activity scene.';
       res.status(500).json({ error: message });
     }
-  });
+  };
+  app.post('/api/ai/activity', handleActivityScene);
+  app.post('/api/generate-activity', handleActivityScene);
+  app.post('/api/alter-activity', handleActivityScene);
 
+  // Tier 1 — Autonomous Daily & Live Feed Simulation
   app.post('/api/ai/next-day', async (req: Request, res: Response) => {
     try {
       setRuntimeApiKey(req.headers['x-gemini-api-key'] as string);
@@ -90,7 +101,8 @@ async function bootstrap() {
     }
   });
 
-  app.post('/api/ai/generate-character', async (req: Request, res: Response) => {
+  // Tier 2 — Character & Universe Creation
+  const handleGenerateCharacter = async (req: Request, res: Response) => {
     try {
       setRuntimeApiKey(req.headers['x-gemini-api-key'] as string);
       const data = await generateCustomCharacter(req.body);
@@ -99,7 +111,9 @@ async function bootstrap() {
       const message = err instanceof Error ? err.message : 'Failed to generate character.';
       res.status(500).json({ error: message });
     }
-  });
+  };
+  app.post('/api/ai/generate-character', handleGenerateCharacter);
+  app.post('/api/generate-character', handleGenerateCharacter);
 
   app.post('/api/ai/generate-universe', async (req: Request, res: Response) => {
     try {
@@ -112,6 +126,7 @@ async function bootstrap() {
     }
   });
 
+  // Tier 1 — High-Speed Thread Replies & Character Thoughts
   app.post('/api/ai/thread-reply', async (req: Request, res: Response) => {
     try {
       setRuntimeApiKey(req.headers['x-gemini-api-key'] as string);

@@ -575,17 +575,27 @@ export default function FeedPostCard({
               )}
 
               {isReplying && (
-                <p className="px-1 pt-1 text-[11px] font-medium italic text-sky-400">
-                  Cast members are typing replies...
-                </p>
+                <div className="flex items-center gap-2 px-1 pt-1 text-[11px] font-medium text-sky-400">
+                  <span className="inline-flex items-center gap-1" aria-hidden="true">
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-400" />
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-400/75 [animation-delay:150ms]" />
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-400/50 [animation-delay:300ms]" />
+                  </span>
+                  <span className="italic">Cast members are typing...</span>
+                </div>
               )}
             </div>
           )}
 
-          {!commentsOpen && isReplying && (
-            <p className="mt-2 px-1 text-[11px] font-medium italic text-sky-400">
-              Cast members are typing replies...
-            </p>
+          {(!commentsOpen || visibleComments.length === 0) && isReplying && (
+            <div className="mt-2 flex items-center gap-2 px-1 text-[11px] font-medium text-sky-400">
+              <span className="inline-flex items-center gap-1" aria-hidden="true">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-400" />
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-400/75 [animation-delay:150ms]" />
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-400/50 [animation-delay:300ms]" />
+              </span>
+              <span className="italic">Cast members are typing...</span>
+            </div>
           )}
 
           {/* Player Comment Input with Photo Attachment */}
