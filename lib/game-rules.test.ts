@@ -518,3 +518,59 @@ test('buildCommentChainList groups replies beneath their parent into multi-level
     ],
   );
 });
+
+test('parseLeakedReplyMetadata, normalizeHandle, and sanitizeAiCommentText recover and clean leaked index/reply prefixes', async () => {
+  const { normalizeHandle, parseLeakedReplyMetadata, sanitizeAiCommentText } = await import(
+    './game-rules'
+  );
+
+  assert.equal(normalizeHandle('pansy.velvet'), '@pansy.velvet');
+  assert.equal(normalizeHandle('@theo.nott'), '@theo.nott');
+  assert.equal(normalizeHandle('  '), undefined);
+
+  const leak1 = "0, replying to pansy-p, lowkey they think they're in a dark academia aesthetic movie.";
+  assert.deepEqual(parseLeakedReplyMetadata(leak1), {
+    replyToIndex: 0,
+    replyToRawTarget: 'pansy-p',
+  });
+  assert.equal(
+    sanitizeAiCommentText(leak1, '@pansy.velvet'),
+    "lowkey they think they're in a dark academia aesthetic movie.",
+  );
+
+  const leak2 = '3, replying to theo-nott-fan, literally no one is pressed.';
+  assert.deepEqual(parseLeakedReplyMetadata(leak2), {
+    replyToIndex: 3,
+    replyToRawTarget: 'theo-nott-fan',
+  });
+  assert.equal(sanitizeAiCommentText(leak2, '@theo.nott'), 'literally no one is pressed.');
+
+  const leak3 = 'Replying to @draco.malfoy: you always say that.';
+  assert.deepEqual(parseLeakedReplyMetadata(leak3), {
+    replyToRawTarget: '@draco.malfoy',
+  });
+  assert.equal(sanitizeAiCommentText(leak3, '@draco.malfoy'), 'you always say that.');
+});
+
+test('Theodore Nott and Cedric Diggory profiles enforce dark/reserved and articulate non-Gen-Z voices', () => {
+  const theo = HP_CHARACTERS.find((c) => c.id === 'hp-theo');
+  const cedric = HP_CHARACTERS.find((c) => c.id === 'hp-cedric');
+
+  assert.ok(theo, 'Theodore Nott must exist in HP_CHARACTERS');
+  assert.ok(cedric, 'Cedric Diggory must exist in HP_CHARACTERS');
+  assert.match(theo.personality, /never uses gen-z slang/i);
+  assert.match(theo.personality, /dark|cold|reserved/i);
+  assert.match(cedric.personality, /never uses gen-z slang/i);
+
+  const theoAndCedricComments = HP_INITIAL_POSTS.flatMap((p) => p.comments).filter(
+    (c) => c.authorId === 'hp-theo' || c.authorId === 'hp-cedric',
+  );
+  for (const c of theoAndCedricComments) {
+    assert.doesNotMatch(
+      c.text,
+      /\b(lmao|tbh|ngl|lowkey|feral|no bc|deadass|cringe|y'all)\b/i,
+      `Initial comment by ${c.authorId} must not contain Gen-Z slang: "${c.text}"`,
+    );
+  }
+});
+

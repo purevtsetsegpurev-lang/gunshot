@@ -20,6 +20,8 @@ import {
   formatCompactNumber,
   getCommentThreadSlice,
   isSafeImageUrl,
+  normalizeHandle,
+  parseLeakedReplyMetadata,
   sanitizeAiCommentText,
 } from '@/lib/game-rules';
 import { compressImageFile } from '@/lib/image-compression';
@@ -63,22 +65,135 @@ export default function FeedPostCard({
   const [replyTargetHandle, setReplyTargetHandle] = useState<string | undefined>(undefined);
   const [replyTargetCommentId, setReplyTargetCommentId] = useState<string | undefined>(undefined);
 
-  const resolveAuthor = (authorId: string): Character | undefined => {
-    if (authorId === 'player' || authorId === player.id) return player;
-    return characters.find((c) => c.id === authorId);
+  const unblockedNonNews = characters.filter((c) => !c.isBlocked && !c.isNewsAccount);
+
+  const matchCharacterFuzzy = (rawRef?: string): Character | undefined => {
+    if (!rawRef) return undefined;
+    const trimmed = rawRef.trim();
+    if (!trimmed) return undefined;
+    const lower = trimmed.toLowerCase();
+    if (
+      lower === 'player' ||
+      trimmed === player.id ||
+      lower.replace(/^@/, '') === player.handle.toLowerCase().replace(/^@/, '')
+    ) {
+      return player;
+    }
+
+    const exact = characters.find((c) => c.id === trimmed || c.id.toLowerCase() === lower);
+    if (exact) return exact;
+
+    const strippedAt = lower.replace(/^@/, '');
+    const byHandle = characters.find(
+      (c) => c.handle.toLowerCase().replace(/^@/, '') === strippedAt,
+    );
+    if (byHandle) return byHandle;
+
+    const tokens = strippedAt
+      .split(/[^a-z0-9]+/)
+      .filter((t) => t.length >= 2 && !['fan', 'real', 'official', 'hp', 'the', 'user'].includes(t));
+    if (tokens.length === 0) return undefined;
+
+    let best: { char: Character; score: number } | null = null;
+    for (const c of characters) {
+      const parts = [
+        ...c.name.toLowerCase().split(/[^a-z0-9]+/),
+        ...c.handle.toLowerCase().replace(/^@/, '').split(/[^a-z0-9]+/),
+      ].filter((p) => p.length >= 2);
+      let score = 0;
+      for (const t of tokens) {
+        if (parts.some((p) => p === t)) score += 3;
+        else if (t.length >= 3 && parts.some((p) => p.startsWith(t) || t.startsWith(p))) score += 2;
+      }
+      if (score > 0 && (!best || score > best.score)) {
+        best = { char: c, score };
+      }
+    }
+    return best && best.score >= 2 ? best.char : undefined;
+  };
+
+  const resolveAuthor = (authorId: string, fallbackIndex?: number): Character | undefined => {
+    const matched = matchCharacterFuzzy(authorId);
+    if (matched) return matched;
+    if (typeof fallbackIndex === 'number' && unblockedNonNews.length > 0) {
+      return unblockedNonNews[fallbackIndex % unblockedNonNews.length];
+    }
+    return undefined;
   };
 
   const author = resolveAuthor(post.authorId);
   if (!author || author.isBlocked) return null;
 
-  const visibleComments = post.comments.filter((comment) => {
-    const cAuthor = resolveAuthor(comment.authorId);
-    if (!cAuthor || cAuthor.isBlocked) return false;
-    if (comment.image || comment.authorId === player.id || comment.authorId === 'player') {
-      return true;
+  // Normalize comments so legacy/leaked reply prefixes are cleaned, every visible reply gets
+  // a real @handle and parent link, and non-blocked comments never silently disappear.
+  const normalizedComments: Array<
+    FeedPost['comments'][number] & { resolvedAuthor: Character; displayText: string }
+  > = [];
+
+  for (let idx = 0; idx < post.comments.length; idx++) {
+    const comment = post.comments[idx];
+    const cAuthor = resolveAuthor(comment.authorId, idx);
+    if (!cAuthor || cAuthor.isBlocked) continue;
+
+    const isPlayerComment =
+      comment.authorId === player.id || comment.authorId === 'player' || cAuthor.id === player.id;
+    const leaked = isPlayerComment ? {} : parseLeakedReplyMetadata(comment.text);
+
+    // Resolve parent comment (explicit replyToCommentId, or recovered from leaked index/target)
+    let parentComment = comment.replyToCommentId
+      ? normalizedComments.find((c) => c.id === comment.replyToCommentId)
+      : undefined;
+
+    if (
+      !parentComment &&
+      typeof leaked.replyToIndex === 'number' &&
+      leaked.replyToIndex >= 0 &&
+      leaked.replyToIndex < normalizedComments.length &&
+      normalizedComments[leaked.replyToIndex].resolvedAuthor.id !== cAuthor.id
+    ) {
+      parentComment = normalizedComments[leaked.replyToIndex];
     }
-    return sanitizeAiCommentText(comment.text, comment.replyToHandle) !== null;
-  });
+
+    if (!parentComment && leaked.replyToRawTarget) {
+      const targetChar = matchCharacterFuzzy(leaked.replyToRawTarget);
+      if (targetChar && targetChar.id !== cAuthor.id) {
+        for (let b = normalizedComments.length - 1; b >= 0; b--) {
+          if (normalizedComments[b].resolvedAuthor.id === targetChar.id) {
+            parentComment = normalizedComments[b];
+            break;
+          }
+        }
+      }
+    }
+
+    const rawHandleCandidate =
+      parentComment?.resolvedAuthor.handle ??
+      (comment.replyToHandle
+        ? matchCharacterFuzzy(comment.replyToHandle)?.handle ?? comment.replyToHandle
+        : undefined) ??
+      (leaked.replyToRawTarget
+        ? matchCharacterFuzzy(leaked.replyToRawTarget)?.handle ?? leaked.replyToRawTarget
+        : undefined);
+    const resolvedReplyHandle = normalizeHandle(rawHandleCandidate);
+
+    let displayText = comment.text;
+    if (!isPlayerComment && !comment.image) {
+      const cleaned = sanitizeAiCommentText(comment.text, resolvedReplyHandle);
+      if (!cleaned) continue;
+      displayText = cleaned;
+    }
+
+    normalizedComments.push({
+      ...comment,
+      authorId: cAuthor.id,
+      replyToCommentId: parentComment?.id ?? comment.replyToCommentId,
+      replyToHandle: resolvedReplyHandle,
+      resolvedAuthor: cAuthor,
+      displayText,
+    });
+  }
+
+  const visibleComments = normalizedComments;
 
   const threadedComments = buildCommentChainList(visibleComments, 3);
   const { displayed: displayedComments, remainingCount, nextBatchSize } =
@@ -343,13 +458,20 @@ export default function FeedPostCard({
           {commentsOpen && visibleComments.length > 0 && (
             <div className="mt-2.5 space-y-2 border-t border-white/[0.08] pt-3">
               {displayedComments.map(({ comment, depth }) => {
-                const cAuthor = resolveAuthor(comment.authorId);
+                const cAuthor = comment.resolvedAuthor;
                 if (!cAuthor) return null;
                 const isPlayerComment =
                   comment.authorId === player.id || comment.authorId === 'player';
+                const displayReplyHandle = normalizeHandle(comment.replyToHandle);
                 const isReplyingToPlayer =
-                  Boolean(comment.replyToHandle) &&
-                  comment.replyToHandle!.toLowerCase() === player.handle.toLowerCase();
+                  Boolean(displayReplyHandle) &&
+                  displayReplyHandle!.toLowerCase() ===
+                    (normalizeHandle(player.handle) ?? player.handle).toLowerCase();
+                const bodyText =
+                  displayReplyHandle &&
+                  comment.displayText.toLowerCase().startsWith(displayReplyHandle.toLowerCase())
+                    ? comment.displayText.slice(displayReplyHandle.length).trimStart()
+                    : comment.displayText;
                 const indentClass =
                   depth === 0
                     ? ''
@@ -387,7 +509,7 @@ export default function FeedPostCard({
                         </span>
                         <BadgeCheck className="h-3.5 w-3.5 shrink-0 fill-[#1D9BF0] text-black" />
                         <span className="truncate text-[11px] text-zinc-500">
-                          {cAuthor.handle}
+                          {normalizeHandle(cAuthor.handle) ?? cAuthor.handle}
                         </span>
                       </button>
                       <button
@@ -395,7 +517,7 @@ export default function FeedPostCard({
                         onClick={() => {
                           setCommentsOpen(true);
                           setReplyOpen(true);
-                          setReplyTargetHandle(cAuthor.handle);
+                          setReplyTargetHandle(normalizeHandle(cAuthor.handle) ?? cAuthor.handle);
                           setReplyTargetCommentId(comment.id);
                         }}
                         className="min-h-[28px] rounded-full px-2 text-[11px] font-semibold text-zinc-400 hover:bg-white/[0.08] hover:text-white shrink-0"
@@ -404,15 +526,12 @@ export default function FeedPostCard({
                       </button>
                     </div>
                     <p className="mt-1 text-[13.5px] leading-relaxed text-zinc-200 break-words">
-                      {comment.replyToHandle && (
+                      {displayReplyHandle && (
                         <span className="mr-1.5 font-semibold text-sky-400">
-                          {comment.replyToHandle}
+                          {displayReplyHandle}
                         </span>
                       )}
-                      {comment.replyToHandle &&
-                      comment.text.toLowerCase().startsWith(comment.replyToHandle.toLowerCase())
-                        ? comment.text.slice(comment.replyToHandle.length).trimStart()
-                        : comment.text}
+                      {bodyText}
                     </p>
                     {comment.image && (
                       <div className="mt-2 overflow-hidden rounded-xl border border-white/[0.1] bg-black">

@@ -558,13 +558,57 @@ export function buildCommentChainList<
   return ordered;
 }
 
+export function normalizeHandle(handle?: string): string | undefined {
+  if (!handle) return undefined;
+  const trimmed = handle.trim();
+  if (!trimmed) return undefined;
+  return trimmed.startsWith('@') ? trimmed : `@${trimmed}`;
+}
+
 /**
- * Sanitizes AI-generated or stored comment text and rejects nonsensical bare numbers
- * (e.g. "0", "3", "#2", "@handle 0") that can leak from replyToIndex structured output.
+ * Extracts leaked structured-output reply metadata if an LLM accidentally prefixes
+ * comment text with e.g. "0, replying to pansy-p, ..." or "3: replying to @handle - ...".
+ */
+export function parseLeakedReplyMetadata(rawText: string): {
+  replyToIndex?: number;
+  replyToRawTarget?: string;
+} {
+  if (typeof rawText !== 'string') return {};
+  const trimmed = rawText.trim();
+  const fullMatch = trimmed.match(
+    /^#?(\d+)\s*[,:-]?\s*replying\s+to\s+(@?[a-z0-9._-]+)\s*[,:-]?\s*/i,
+  );
+  if (fullMatch) {
+    const idx = Number.parseInt(fullMatch[1], 10);
+    return {
+      replyToIndex: Number.isFinite(idx) ? idx : undefined,
+      replyToRawTarget: fullMatch[2],
+    };
+  }
+  const targetOnlyMatch = trimmed.match(/^replying\s+to\s+(@?[a-z0-9._-]+)\s*[,:-]\s*/i);
+  if (targetOnlyMatch) {
+    return { replyToRawTarget: targetOnlyMatch[1] };
+  }
+  return {};
+}
+
+/**
+ * Sanitizes AI-generated or stored comment text:
+ * - Strips leaked LLM prefixes like "0, replying to pansy-p, ..." or "3, replying to theo-nott-fan, "
+ * - Rejects nonsensical bare numbers (e.g. "0", "3", "#2", "@handle 0")
  */
 export function sanitizeAiCommentText(rawText: unknown, replyToHandle?: string): string | null {
   if (typeof rawText !== 'string') return null;
   let cleaned = rawText.replace(/\s+/g, ' ').trim();
+  if (!cleaned) return null;
+
+  // Strip leaked structured-output reply prefixes like "0, replying to pansy-p, ..."
+  cleaned = cleaned
+    .replace(/^#?\d+\s*[,:-]?\s*replying\s+to\s+@?[a-z0-9._-]+\s*[,:-]?\s*/i, '')
+    .replace(/^replying\s+to\s+@?[a-z0-9._-]+\s*[,:-]\s*/i, '')
+    .replace(/^#?\d+\s*[:,-]\s+(?=[a-z@"'‘“])/i, '')
+    .trim();
+
   if (!cleaned) return null;
 
   // Strip a duplicated leading @handle if present so we inspect the actual message body
@@ -586,11 +630,12 @@ export function sanitizeAiCommentText(rawText: unknown, replyToHandle?: string):
     return null;
   }
 
-  // Also trim an accidental trailing standalone index if the model echoed something like "0" alone
+  // Also reject standalone digits
   if (/^\d+$/.test(cleaned)) {
     return null;
   }
 
   return cleaned;
 }
+
 

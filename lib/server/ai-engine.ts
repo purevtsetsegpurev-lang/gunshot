@@ -6,7 +6,9 @@ import {
   calculateRealisticFollowerGain,
   clampRelationshipPercentDelta,
   getTargetCommentCount,
+  normalizeHandle,
   parseActivitySegments,
+  parseLeakedReplyMetadata,
   pickNpcForAutonomousDm,
   relationshipScoreToPercent,
   sanitizeAiCommentText,
@@ -98,7 +100,29 @@ async function generateJsonWithFallback<T>(params: {
 }
 
 const INTERNET_VOICE_RULE =
-  'Write in 100% authentic Gen-Z TikTok / Instagram / X internet voice in English: natural casual phrasing ("no bc", "lowkey", "ngl", "tbh", "rn", "be so serious", "deadass", "sending me", "not you...", "peak", "ate", dry lowercase cadence, playful roasts, quick ratio replies, subtle shade, inside jokes), naturally adapted to each character’s specific vibe (posh/dry Gen-Z for Slytherins or elites, chaotic Gen-Z for Gryffindors/besties, sharp/deadpan Gen-Z for intellectuals/rivals). Never write stiff, formal, robotic paragraphs. Every comment "text" MUST be a real natural-language comment (never a bare number, index, or placeholder like "0" or "3").';
+  'Write in 100% authentic Gen-Z TikTok / Instagram / X internet voice in English for most students: natural casual phrasing ("no bc", "lowkey", "ngl", "tbh", "rn", "be so serious", "deadass", "sending me", "not you...", "peak", "ate", dry lowercase cadence, playful roasts, quick ratio replies, subtle shade, inside jokes), naturally adapted to each character’s specific vibe—EXCEPT for characters explicitly marked as NON-GEN-Z (Theodore Nott and Cedric Diggory), who MUST NEVER use Gen-Z slang. Every comment "text" MUST be a clean natural-language sentence ONLY—NEVER put reply indexes, numbers, character IDs, or phrases like "0, replying to pansy-p," inside "text" (put reply index ONLY in replyToIndex). Every comment MUST use an exact authorId from the Active Cast list below and vary speakers so no single NPC floods a thread.';
+
+const NON_GENZ_CHARACTER_VOICE_RULE = `STRICT NON-GEN-Z VOICE EXCEPTIONS (MANDATORY — ZERO SLANG):
+- THEODORE NOTT (hp-theo / @theo.nott): Cold, reserved, darkly perceptive, terrifyingly intelligent ("scarily smart"), distinctly dark and quiet—he watches everything from the shadows and misses nothing. He speaks in crisp, icy, understated, dark articulate English. HE MUST NEVER USE GEN-Z SLANG (strictly FORBIDDEN for Theo: "lowkey", "ngl", "no bc", "tbh", "rn", "fr", "ate", "bestie", "y'all", "pressed", "cringe", "it's giving", "be so serious", "deadass", "lmao", "peak", "energy").
+- CEDRIC DIGGORY (hp-cedric / @cedric.diggory): Warm, composed, articulate, poised, gentlemanly classic English. HE MUST NEVER USE GEN-Z SLANG (strictly FORBIDDEN for Cedric: "lowkey", "ngl", "tbh", "rn", "fr", "lmao", "feral", "bruh", "ate", "no bc", "be so serious", "cringe", "y'all", "pressed", "deadass").`;
+
+function isNonGenZCharacter(c: Pick<Character, 'id' | 'name'>): boolean {
+  return (
+    c.id === 'hp-theo' ||
+    c.id === 'hp-cedric' ||
+    /theodore\s+nott|cedric\s+diggory/i.test(c.name)
+  );
+}
+
+function getIndividualVoiceOverride(c: Character): string {
+  if (c.id === 'hp-theo' || /theodore\s+nott/i.test(c.name)) {
+    return 'VOICE OVERRIDE FOR THEODORE NOTT: Cold, reserved, razor-sharp, scarily intelligent, distinctly dark, and quietly observant. Use composed, understated, dark articulate English ONLY. ZERO Gen-Z slang (no "lowkey", "ngl", "tbh", "rn", "y\'all", "cringe", "pressed", "be so serious", "it\'s giving", "deadass", "lmao").';
+  }
+  if (c.id === 'hp-cedric' || /cedric\s+diggory/i.test(c.name)) {
+    return 'VOICE OVERRIDE FOR CEDRIC DIGGORY: Warm, composed, gentlemanly, and articulate classic English ONLY. ZERO Gen-Z slang (no "lowkey", "ngl", "tbh", "rn", "lmao", "feral", "no bc", "be so serious", "cringe", "y\'all").';
+  }
+  return '';
+}
 
 const GROUNDED_CHEMISTRY_RULES = `GROUNDED INTEREST & HUMAN CHEMISTRY RULES:
 - GENUINE GRAVITY WITHOUT HOLLOW CHEERLEADING: Characters naturally notice the protagonist, check her posts, slide into DMs, and want to be in her orbit—but NEVER use generic hollow flattery ("You're so amazing!", "I support everything you do!", "You're perfection!"). Express interest through realistic human behavior: curiosity, playful banter, dry teasing, genuine concern after drama, subtle jealousy, or pointed questions.
@@ -117,10 +141,266 @@ const ANONYMOUS_NEWS_TRUTH_RULE = `ANONYMOUS NEWS & SCHOOL NEWSPAPER TRUTH RULE 
 
 const NPC_COMMENT_INTERACTION_RULE = `NPC-TO-NPC COMMENT INTERACTION RULE:
 - Characters MUST actively react to EACH OTHER'S comments using replyToIndex (aim for ~40-50% of comments in a thread to be direct replies to earlier comments).
+- EVERY comment in a thread MUST come from a DIFFERENT speaker (use exact authorId values from Active Cast; NEVER repeat the same character twice in a row or flood a thread with one speaker, and NEVER make a character reply to themselves).
+- NEVER write "0, replying to ..." or any character ID/index inside the "text" field. Put the 0-based index ONLY in "replyToIndex".
 - Mix all three authentic social reactions between characters:
   1. SUPPORTING / BACKING UP (agreeing, hyping up a friend, defending someone who got roasted),
   2. MOCKING / ROASTING / TEASING (sarcastic ratio replies, playful jabs, calling out cap/delusion),
   3. ARGUING / DEBATING (house/faction clashes, disagreeing over sports, professors, or drama, clashing Core Values).`;
+
+function normalizeLookupToken(value: string): string {
+  return value.toLowerCase().replace(/^@/, '').replace(/[^a-z0-9]/g, '');
+}
+
+function matchCharacterByFuzzyRef(
+  rawRef: string | undefined,
+  candidates: Character[],
+): Character | undefined {
+  if (!rawRef) return undefined;
+  const trimmed = rawRef.trim();
+  if (!trimmed) return undefined;
+  const lower = trimmed.toLowerCase();
+
+  // 1. Exact id match
+  const exact = candidates.find((c) => c.id === trimmed || c.id.toLowerCase() === lower);
+  if (exact) return exact;
+
+  // 2. Handle match (with or without @)
+  const strippedAt = lower.replace(/^@/, '');
+  const byHandle = candidates.find(
+    (c) => c.handle.toLowerCase().replace(/^@/, '') === strippedAt,
+  );
+  if (byHandle) return byHandle;
+
+  // 3. Normalized token match against id, handle, full name, or first/last name slug (e.g. "pansy-p" -> Pansy Parkinson)
+  const norm = normalizeLookupToken(trimmed);
+  if (norm.length < 2) return undefined;
+
+  const byNormExact = candidates.find((c) => {
+    const idNorm = normalizeLookupToken(c.id);
+    const handleNorm = normalizeLookupToken(c.handle);
+    const nameNorm = normalizeLookupToken(c.name);
+    const shortIdNorm = normalizeLookupToken(c.id.replace(/^[a-z]+-/, ''));
+    return (
+      idNorm === norm ||
+      handleNorm === norm ||
+      nameNorm === norm ||
+      (shortIdNorm.length >= 3 && shortIdNorm === norm)
+    );
+  });
+  if (byNormExact) return byNormExact;
+
+  // 4. Token prefix match on first/last name (handles "pansy-p", "draco-m", "theo-nott-fan")
+  const rawTokens = trimmed
+    .toLowerCase()
+    .replace(/^@/, '')
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length >= 2 && !['fan', 'real', 'official', 'hp', 'the', 'user'].includes(t));
+
+  if (rawTokens.length > 0) {
+    let best: { char: Character; score: number } | null = null;
+    for (const c of candidates) {
+      const nameParts = c.name
+        .toLowerCase()
+        .split(/[^a-z0-9]+/)
+        .filter((p) => p.length >= 2);
+      const handleParts = c.handle
+        .toLowerCase()
+        .replace(/^@/, '')
+        .split(/[^a-z0-9]+/)
+        .filter((p) => p.length >= 2);
+      const allParts = [...nameParts, ...handleParts];
+      let score = 0;
+      for (const token of rawTokens) {
+        if (allParts.some((p) => p === token)) {
+          score += 3;
+        } else if (token.length >= 3 && allParts.some((p) => p.startsWith(token) || token.startsWith(p))) {
+          score += 2;
+        }
+      }
+      if (score > 0 && (!best || score > best.score)) {
+        best = { char: c, score };
+      }
+    }
+    if (best && best.score >= 2) return best.char;
+  }
+
+  return undefined;
+}
+
+function pickFreshSpeaker(
+  pool: Character[],
+  usedCounts: Map<string, number>,
+  seedIndex: number,
+  excludeIds?: Set<string>,
+): Character | undefined {
+  if (pool.length === 0) return undefined;
+  const eligible = excludeIds
+    ? pool.filter((c) => !excludeIds.has(c.id))
+    : pool;
+  const searchPool = eligible.length > 0 ? eligible : pool;
+
+  let minCount = Infinity;
+  for (const c of searchPool) {
+    const count = usedCounts.get(c.id) ?? 0;
+    if (count < minCount) minCount = count;
+  }
+  const leastUsed = searchPool.filter((c) => (usedCounts.get(c.id) ?? 0) === minCount);
+  return leastUsed[seedIndex % leastUsed.length] ?? searchPool[0];
+}
+
+function resolveCommentSpeaker(params: {
+  rawAuthorId?: string;
+  activeChars: Character[];
+  fallbackPool: Character[];
+  usedCounts: Map<string, number>;
+  lastAuthorId?: string;
+  replyTargetAuthorId?: string;
+  seedIndex: number;
+  maxPerSpeaker: number;
+}): Character | undefined {
+  const {
+    rawAuthorId,
+    activeChars,
+    fallbackPool,
+    usedCounts,
+    lastAuthorId,
+    replyTargetAuthorId,
+    seedIndex,
+    maxPerSpeaker,
+  } = params;
+
+  const excludeIds = new Set<string>();
+  if (lastAuthorId) excludeIds.add(lastAuthorId);
+  if (replyTargetAuthorId) excludeIds.add(replyTargetAuthorId);
+
+  const matched = matchCharacterByFuzzyRef(rawAuthorId, fallbackPool) ??
+    matchCharacterByFuzzyRef(rawAuthorId, activeChars);
+
+  if (matched && !matched.isNewsAccount && !excludeIds.has(matched.id)) {
+    const currentCount = usedCounts.get(matched.id) ?? 0;
+    const hasUnusedFallback = fallbackPool.some(
+      (c) => !excludeIds.has(c.id) && (usedCounts.get(c.id) ?? 0) === 0,
+    );
+    if (currentCount < maxPerSpeaker || !hasUnusedFallback) {
+      return matched;
+    }
+  }
+
+  return pickFreshSpeaker(fallbackPool, usedCounts, seedIndex, excludeIds);
+}
+
+function buildSanitizedCommentBatch(params: {
+  rawList: Array<{ authorId?: string; text?: string; replyToIndex?: number }>;
+  activeChars: Character[];
+  fallbackPool: Character[];
+  prefix: string;
+  maxComments: number;
+  fallbackPlayer?: Character;
+}): {
+  feedComments: FeedComment[];
+  indexedComments: Array<{ authorId: string; text: string; replyToIndex?: number }>;
+} {
+  const { rawList, activeChars, fallbackPool, prefix, maxComments, fallbackPlayer } = params;
+  const usedCounts = new Map<string, number>();
+  const maxPerSpeaker = fallbackPool.length >= Math.max(6, maxComments) ? 1 : 2;
+
+  const feedComments: FeedComment[] = [];
+  const indexedComments: Array<{ authorId: string; text: string; replyToIndex?: number }> = [];
+  const rawIndexToBuiltIndex = new Map<number, number>();
+  let lastAuthorId: string | undefined;
+
+  for (let i = 0; i < rawList.length && feedComments.length < maxComments; i++) {
+    const raw = rawList[i];
+    if (!raw?.text) continue;
+
+    const leaked = parseLeakedReplyMetadata(raw.text);
+
+    // Resolve target reply index (prefer explicit replyToIndex, then leaked index, then leaked handle/id match)
+    let targetBuiltIndex: number | undefined;
+    const candidateIdx =
+      typeof raw.replyToIndex === 'number' && Number.isInteger(raw.replyToIndex)
+        ? raw.replyToIndex
+        : leaked.replyToIndex;
+
+    if (typeof candidateIdx === 'number' && candidateIdx >= 0) {
+      const mapped = rawIndexToBuiltIndex.get(candidateIdx);
+      if (mapped !== undefined && mapped < feedComments.length) {
+        targetBuiltIndex = mapped;
+      } else if (candidateIdx < feedComments.length) {
+        targetBuiltIndex = candidateIdx;
+      }
+    }
+
+    if (targetBuiltIndex === undefined && leaked.replyToRawTarget && feedComments.length > 0) {
+      const targetChar = matchCharacterByFuzzyRef(leaked.replyToRawTarget, activeChars);
+      if (targetChar) {
+        for (let b = feedComments.length - 1; b >= 0; b--) {
+          if (feedComments[b].authorId === targetChar.id) {
+            targetBuiltIndex = b;
+            break;
+          }
+        }
+      }
+      if (targetBuiltIndex === undefined) {
+        targetBuiltIndex = feedComments.length - 1;
+      }
+    }
+
+    const preliminaryTarget =
+      targetBuiltIndex !== undefined ? feedComments[targetBuiltIndex] : undefined;
+
+    const resolvedAuthor = resolveCommentSpeaker({
+      rawAuthorId: raw.authorId,
+      activeChars,
+      fallbackPool,
+      usedCounts,
+      lastAuthorId,
+      replyTargetAuthorId: preliminaryTarget?.authorId,
+      seedIndex: i,
+      maxPerSpeaker,
+    });
+
+    const authorId = resolvedAuthor?.id ?? fallbackPlayer?.id ?? 'player';
+
+    // Never allow a character to reply to themselves
+    const finalTargetIndex =
+      targetBuiltIndex !== undefined && feedComments[targetBuiltIndex]?.authorId !== authorId
+        ? targetBuiltIndex
+        : undefined;
+    const replyTarget =
+      finalTargetIndex !== undefined ? feedComments[finalTargetIndex] : undefined;
+    const replyAuthor = replyTarget
+      ? activeChars.find((c) => c.id === replyTarget.authorId)
+      : undefined;
+    const replyHandle = normalizeHandle(replyAuthor?.handle);
+
+    const cleanText = sanitizeAiCommentText(raw.text, replyHandle);
+    if (!cleanText) continue;
+
+    const builtIndex = feedComments.length;
+    rawIndexToBuiltIndex.set(i, builtIndex);
+    usedCounts.set(authorId, (usedCounts.get(authorId) ?? 0) + 1);
+    lastAuthorId = authorId;
+
+    feedComments.push({
+      id: `${prefix}-${Date.now()}-${builtIndex}`,
+      authorId,
+      text: cleanText,
+      timestamp: 'Just now',
+      replyToCommentId: replyTarget?.id,
+      replyToHandle: replyHandle,
+      likes: Math.floor(14 + Math.random() * 240),
+    });
+    indexedComments.push({
+      authorId,
+      text: cleanText,
+      replyToIndex: finalTargetIndex,
+    });
+  }
+
+  return { feedComments, indexedComments };
+}
 
 function buildUniverseLoreRules(universeName: string, currentActTitle?: string): string {
   if (!/harry potter/i.test(universeName)) {
@@ -132,6 +412,7 @@ function buildUniverseLoreRules(universeName: string, currentActTitle?: string):
       : 'To every classmate at Hogwarts, Blair Waldorf wields her wand naturally while quietly investigating her mother\'s disappearance.';
 
   return `${GROUNDED_CHEMISTRY_RULES}
+${NON_GENZ_CHARACTER_VOICE_RULE}
 HOGWARTS PLATFORM & HOUSE OF WALDORF LORE RULES:
 - PROTAGONIST BACKGROUND (PURE-BLOOD HEIRESS BLAIR WALDORF): The protagonist is Blair Waldorf (@blairwaldorf), a Pure-Blood Heiress whose surname "Waldorf" goes deep into ancient wizarding history.
 - NATURAL SLYTHERIN RECOGNITION (NOT SUBSERVIENCE): Draco Malfoy, Pansy Parkinson, Blaise Zabini, Theodore Nott, Daphne & Astoria Greengrass, Crabbe, Goyle, and other Slytherins know the House of Waldorf's pure-blood prestige and treat her as a peer of real standing they can't ignore—while keeping their own pride, dry wit, edge, and boundaries (nobody grovels or bows).
@@ -372,44 +653,15 @@ ${dmCandidate ? `6. Also write proactiveDmText: a quick 1-2 sentence private DM 
   const validIds = new Set(activeChars.map((c) => c.id));
   const fallbackPool = nonNews.length > 0 ? nonNews : activeChars;
 
-  const mapComments = (
-    rawList: Array<{ authorId: string; text: string; replyToIndex?: number }> = [],
-    prefix: string,
-  ): FeedComment[] => {
-    const built: FeedComment[] = [];
-    for (let i = 0; i < rawList.length; i++) {
-      const raw = rawList[i];
-      if (!raw?.text) continue;
-      const authorId = validIds.has(raw.authorId)
-        ? raw.authorId
-        : fallbackPool[i % Math.max(1, fallbackPool.length)]?.id ?? input.player.id;
-      const replyTarget =
-        typeof raw.replyToIndex === 'number' &&
-        raw.replyToIndex >= 0 &&
-        raw.replyToIndex < built.length
-          ? built[raw.replyToIndex]
-          : undefined;
-      const replyAuthor = replyTarget
-        ? activeChars.find((c) => c.id === replyTarget.authorId)
-        : undefined;
-      const cleanText = sanitizeAiCommentText(raw.text, replyAuthor?.handle);
-      if (!cleanText) continue;
-
-      built.push({
-        id: `${prefix}-${Date.now()}-${i}`,
-        authorId,
-        text: cleanText,
-        timestamp: 'Just now',
-        replyToCommentId: replyTarget?.id,
-        replyToHandle: replyAuthor?.handle,
-        likes: Math.floor(14 + Math.random() * 240),
-      });
-    }
-    return built;
-  };
-
   const maxPrimaryComments = isGossipGirlPost ? MAX_NEWS_AUTO_COMMENTS : MAX_STUDENT_AUTO_COMMENTS;
-  const builtComments = mapComments(result.comments, 'cmt').slice(0, maxPrimaryComments);
+  const builtComments = buildSanitizedCommentBatch({
+    rawList: result.comments ?? [],
+    activeChars,
+    fallbackPool,
+    prefix: 'cmt',
+    maxComments: maxPrimaryComments,
+    fallbackPlayer: input.player,
+  }).feedComments;
 
   const followerDelta = calculateRealisticFollowerGain({
     currentFollowers: input.player.followers,
@@ -430,10 +682,14 @@ ${dmCandidate ? `6. Also write proactiveDmText: a quick 1-2 sentence private DM 
             : newsAccounts[0].id,
           headline: result.newsLeakHeadline,
           content: result.newsLeakContent,
-          comments: mapComments(result.newsLeakReactions ?? [], 'leak-cmt').slice(
-            0,
-            MAX_NEWS_AUTO_COMMENTS,
-          ),
+          comments: buildSanitizedCommentBatch({
+            rawList: result.newsLeakReactions ?? [],
+            activeChars,
+            fallbackPool,
+            prefix: 'leak-cmt',
+            maxComments: MAX_NEWS_AUTO_COMMENTS,
+            fallbackPlayer: input.player,
+          }).feedComments,
         }
       : null;
 
@@ -512,13 +768,15 @@ export async function generateDmReply(input: {
   const loreRules = buildUniverseLoreRules(input.universeName, input.currentActTitle);
   const friendshipPct = relationshipScoreToPercent(input.recipient.relationshipScore);
   const recipientPsychology = formatCharacterPsychologyBlock(input.recipient, true);
+  const voiceOverride = getIndividualVoiceOverride(input.recipient);
+  const recipientIsNonGenZ = isNonGenZCharacter(input.recipient);
 
   const res = await generateJsonWithFallback<{
     replyText: string;
     relationshipDelta: number;
     thoughtBubble?: string;
   }>({
-    systemInstruction: `Write realistic, fast, in-character private DMs for STATUS: PULSE. ${INTERNET_VOICE_RULE}
+    systemInstruction: `Write realistic, fast, in-character private DMs for STATUS: PULSE. ${recipientIsNonGenZ ? voiceOverride : INTERNET_VOICE_RULE}
 ${loreRules}
 PRIVATE DM DEPTH RULE:
 - Match ${input.recipient.name}'s Bio, Personality, Core Values, Flaws & Triggers, Private Self, What Draws Them To Player, DM intensity (${input.recipient.dmFrequency}), and Bond Tag (${input.recipient.specialDynamic}) strictly.
@@ -543,7 +801,7 @@ ${recentHistory || '(First DM)'}
 Player sent: "${input.userMessage}"${input.hasImage ? ' [Player attached a photo in this DM]' : ''}
 
 Write:
-1. replyText: ${input.recipient.name}'s TikTok/Gen-Z text reply (1-3 punchy sentences strictly matching their private self, values, and personality${input.hasImage ? ', explicitly reacting to the photo they just received' : ''}).
+1. replyText: ${input.recipient.name}'s ${recipientIsNonGenZ ? 'authentic articulate non-Gen-Z' : 'TikTok/Gen-Z'} text reply (1-3 punchy sentences strictly matching their private self, values, and personality${input.hasImage ? ', explicitly reacting to the photo they just received' : ''}).
 2. relationshipDelta: integer strictly from -3 to +3 based on situation weight.
 3. thoughtBubble: ${input.recipient.name}'s private unfiltered inner thought right now (1-2 short sentences) reacting STRICTLY to this DM exchange with ${input.player.name}.`,
     schema,
@@ -760,34 +1018,14 @@ Produce:
     ? res.leakAuthorId
     : activeNews[0]?.id ?? activeAttendees[0]?.id ?? 'player';
 
-  const validAttIds = new Set(activeAttendees.map((a) => a.id));
-  const leakComments: FeedComment[] = [];
-  for (let i = 0; i < (res.leakReactions ?? []).length; i++) {
-    const r = res.leakReactions![i];
-    const authorId = validAttIds.has(r.authorId)
-      ? r.authorId
-      : activeAttendees[i % Math.max(1, activeAttendees.length)]?.id ?? leakAuthorId;
-    const replyTarget =
-      typeof r.replyToIndex === 'number' &&
-      r.replyToIndex >= 0 &&
-      r.replyToIndex < leakComments.length
-        ? leakComments[r.replyToIndex]
-        : undefined;
-    const replyAuthor = replyTarget
-      ? activeAttendees.find((c) => c.id === replyTarget.authorId)
-      : undefined;
-    const cleanText = sanitizeAiCommentText(r.text, replyAuthor?.handle);
-    if (!cleanText) continue;
-    leakComments.push({
-      id: `act-leak-cmt-${Date.now()}-${i}`,
-      authorId,
-      text: cleanText,
-      timestamp: 'Just now',
-      replyToCommentId: replyTarget?.id,
-      replyToHandle: replyAuthor?.handle,
-      likes: Math.floor(20 + Math.random() * 240),
-    });
-  }
+  const leakComments = buildSanitizedCommentBatch({
+    rawList: res.leakReactions ?? [],
+    activeChars: [...activeAttendees, ...activeNews],
+    fallbackPool: activeAttendees.length > 0 ? activeAttendees : activeNews,
+    prefix: 'act-leak-cmt',
+    maxComments: MAX_NEWS_AUTO_COMMENTS,
+    fallbackPlayer: input.player,
+  }).feedComments;
 
   return {
     segments:
@@ -976,6 +1214,8 @@ Instructions:
 
   const newsIdSet = new Set(news.map((n) => n.id));
 
+  const fallbackPool = npcs.length > 0 ? npcs : activeChars;
+
   return {
     posts: rawPosts.map((p, idx) => {
       const resolvedAuthorId = validIds.has(p.authorId)
@@ -987,28 +1227,21 @@ Instructions:
         newsIdSet.has(resolvedAuthorId) || Boolean(p.isLeak)
           ? MAX_NEWS_AUTO_COMMENTS
           : MAX_STUDENT_AUTO_COMMENTS;
+      const { indexedComments } = buildSanitizedCommentBatch({
+        rawList: p.comments ?? [],
+        activeChars,
+        fallbackPool,
+        prefix: `nd-cmt-${idx}`,
+        maxComments,
+        fallbackPlayer: input.player,
+      });
       return {
         authorId: resolvedAuthorId,
         content: p.content,
         image: postImages[idx],
         isLeak: Boolean(p.isLeak),
         leakHeadline: p.leakHeadline,
-        comments: (p.comments ?? [])
-          .map((c, cIdx) => {
-            const cleanText = sanitizeAiCommentText(c.text);
-            if (!cleanText) return null;
-            return {
-              authorId: validIds.has(c.authorId)
-                ? c.authorId
-                : npcs[cIdx % Math.max(1, npcs.length)]?.id ?? fallbackNpc,
-              text: cleanText,
-              replyToIndex: c.replyToIndex,
-            };
-          })
-          .filter((c): c is { authorId: string; text: string; replyToIndex: number | undefined } =>
-            Boolean(c),
-          )
-          .slice(0, maxComments),
+        comments: indexedComments,
       };
     }),
     story: {
@@ -1207,6 +1440,9 @@ ${dmCandidate ? `4. Generate 1 proactive unpromptedDm from ${dmCandidate.id} (${
 
   const newsIdSet = new Set(news.map((n) => n.id));
 
+  const fallbackPool = npcs.length > 0 ? npcs : activeChars;
+  const reactionCounts = new Map<string, number>();
+
   return {
     newPosts: rawNewPosts.map((p, idx) => {
       const resolvedAuthorId = validIds.has(p.authorId)
@@ -1218,28 +1454,21 @@ ${dmCandidate ? `4. Generate 1 proactive unpromptedDm from ${dmCandidate.id} (${
         newsIdSet.has(resolvedAuthorId) || Boolean(p.isLeak)
           ? MAX_NEWS_AUTO_COMMENTS
           : MAX_STUDENT_AUTO_COMMENTS;
+      const { indexedComments } = buildSanitizedCommentBatch({
+        rawList: p.comments ?? [],
+        activeChars,
+        fallbackPool,
+        prefix: `pulse-cmt-${idx}`,
+        maxComments,
+        fallbackPlayer: input.player,
+      });
       return {
         authorId: resolvedAuthorId,
         content: p.content,
         image: resolvedImages[idx],
         isLeak: Boolean(p.isLeak),
         leakHeadline: p.leakHeadline,
-        comments: (p.comments ?? [])
-          .map((c, cIdx) => {
-            const cleanText = sanitizeAiCommentText(c.text);
-            if (!cleanText) return null;
-            return {
-              authorId: validIds.has(c.authorId)
-                ? c.authorId
-                : npcs[cIdx % Math.max(1, npcs.length)]?.id ?? fallbackNpc,
-              text: cleanText,
-              replyToIndex: c.replyToIndex,
-            };
-          })
-          .filter((c): c is { authorId: string; text: string; replyToIndex: number | undefined } =>
-            Boolean(c),
-          )
-          .slice(0, maxComments),
+        comments: indexedComments,
       };
     }),
     story: resolvedStory,
@@ -1247,11 +1476,19 @@ ${dmCandidate ? `4. Generate 1 proactive unpromptedDm from ${dmCandidate.id} (${
       .map((r, idx) => {
         const cleanText = sanitizeAiCommentText(r.text);
         if (!cleanText) return null;
+        const speaker = resolveCommentSpeaker({
+          rawAuthorId: r.authorId,
+          activeChars,
+          fallbackPool,
+          usedCounts: reactionCounts,
+          seedIndex: idx,
+          maxPerSpeaker: 1,
+        });
+        const authorId = speaker?.id ?? fallbackNpc;
+        reactionCounts.set(authorId, (reactionCounts.get(authorId) ?? 0) + 1);
         return {
           postIndex: Math.max(0, r.postIndex || 0),
-          authorId: validIds.has(r.authorId)
-            ? r.authorId
-            : npcs[idx % Math.max(1, npcs.length)]?.id ?? fallbackNpc,
+          authorId,
           text: cleanText,
         };
       })
@@ -1601,41 +1838,70 @@ Generate 2-4 active NPC replies forming a real reply chain off ${input.player.na
     schema,
   });
 
-  const validIds = new Set(activeChars.map((c) => c.id));
   const nonNewsPool = nonNews.length > 0 ? nonNews : activeChars;
   const fallbackPool = nonNewsPool.length > 0 ? nonNewsPool : [input.player];
 
   const comments: FeedComment[] = [];
+  const usedCounts = new Map<string, number>();
+  const rawIndexToBuiltIndex = new Map<number, number>();
+  let lastAuthorId: string | undefined;
   const rawList = res.comments ?? [];
+
   for (let i = 0; i < rawList.length; i++) {
     const raw = rawList[i];
     if (!raw?.text) continue;
-    const authorId = validIds.has(raw.authorId)
-      ? raw.authorId
-      : fallbackPool[i % fallbackPool.length].id;
 
-    // Determine exact chain parent:
-    // - Comment 0 always chains directly onto the player's comment (if playerCommentId provided)
-    // - Any comment with replyingToPlayer=true chains directly onto the player's comment
-    // - Otherwise if replyToIndex points to a previous NPC reply in this batch, chain onto that NPC reply
-    // - Fallback: chain onto the player's comment so every reply stays connected in the chain!
-    const hasValidBatchTarget =
-      i > 0 &&
-      !raw.replyingToPlayer &&
-      typeof raw.replyToIndex === 'number' &&
-      raw.replyToIndex >= 0 &&
-      raw.replyToIndex < comments.length;
+    const leaked = parseLeakedReplyMetadata(raw.text);
+    const candidateIdx =
+      typeof raw.replyToIndex === 'number' && Number.isInteger(raw.replyToIndex)
+        ? raw.replyToIndex
+        : leaked.replyToIndex;
 
-    const replyTarget = hasValidBatchTarget ? comments[raw.replyToIndex!] : undefined;
+    let targetBuiltIndex: number | undefined;
+    if (i > 0 && !raw.replyingToPlayer && typeof candidateIdx === 'number' && candidateIdx >= 0) {
+      const mapped = rawIndexToBuiltIndex.get(candidateIdx);
+      if (mapped !== undefined && mapped < comments.length) {
+        targetBuiltIndex = mapped;
+      } else if (candidateIdx < comments.length) {
+        targetBuiltIndex = candidateIdx;
+      }
+    }
+
+    const preliminaryTarget =
+      targetBuiltIndex !== undefined ? comments[targetBuiltIndex] : undefined;
+
+    const resolvedSpeaker = resolveCommentSpeaker({
+      rawAuthorId: raw.authorId,
+      activeChars,
+      fallbackPool,
+      usedCounts,
+      lastAuthorId,
+      replyTargetAuthorId: preliminaryTarget?.authorId,
+      seedIndex: i,
+      maxPerSpeaker: 1,
+    });
+    const authorId = resolvedSpeaker?.id ?? fallbackPool[i % fallbackPool.length].id;
+
+    // Never allow self-reply; fall back to chaining onto the player's comment
+    const replyTarget =
+      preliminaryTarget && preliminaryTarget.authorId !== authorId
+        ? preliminaryTarget
+        : undefined;
     const replyAuthor = replyTarget
       ? activeChars.find((c) => c.id === replyTarget.authorId)
       : undefined;
     const chainsToPlayer = !replyTarget;
-    const replyHandle = chainsToPlayer ? input.player.handle : replyAuthor?.handle;
+    const replyHandle = normalizeHandle(
+      chainsToPlayer ? input.player.handle : replyAuthor?.handle,
+    );
     const replyToCommentId = chainsToPlayer ? input.playerCommentId : replyTarget?.id;
 
     const cleanText = sanitizeAiCommentText(raw.text, replyHandle);
     if (!cleanText) continue;
+
+    rawIndexToBuiltIndex.set(i, comments.length);
+    usedCounts.set(authorId, (usedCounts.get(authorId) ?? 0) + 1);
+    lastAuthorId = authorId;
 
     comments.push({
       id: `thread-reply-${Date.now()}-${i}`,
@@ -1715,8 +1981,11 @@ export async function generateCharacterThought(input: {
       ? input.recentPlayerActions.slice(0, 8).map((a) => `- ${a}`).join('\n')
       : '- No recent public feed posts yet; just observing the timeline.';
 
+  const voiceOverride = getIndividualVoiceOverride(input.character);
+  const charIsNonGenZ = isNonGenZCharacter(input.character);
+
   const res = await generateJsonWithFallback<{ thought: string }>({
-    systemInstruction: `You write a short, raw, unfiltered inner monologue Thought Bubble for a character in STATUS: PULSE. ${INTERNET_VOICE_RULE}
+    systemInstruction: `You write a short, raw, unfiltered inner monologue Thought Bubble for a character in STATUS: PULSE. ${charIsNonGenZ ? voiceOverride : INTERNET_VOICE_RULE}
 ${loreRules}
 STRICT KNOWLEDGE ISOLATION RULE (CRITICAL):
 - ${input.character.name} ONLY knows what is explicitly provided below: (1) public feed posts/comments everyone on campus can see, and (2) direct DMs sent specifically between ${input.player.name} and ${input.character.name}.

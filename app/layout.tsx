@@ -27,8 +27,8 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className="dark w-full max-w-[100vw] overflow-x-hidden">
-      <body className="min-h-dvh w-full max-w-[100vw] overflow-x-hidden bg-black text-[#FAFAFA] antialiased selection:bg-[#1D9BF0]/30 selection:text-white" suppressHydrationWarning>
+    <html lang="en" className="dark w-full max-w-[100vw] overflow-x-clip">
+      <body className="min-h-dvh w-full max-w-[100vw] overflow-x-clip bg-black text-[#FAFAFA] antialiased selection:bg-[#1D9BF0]/30 selection:text-white" suppressHydrationWarning>
         {children}
       </body>
     </html>

@@ -47,6 +47,7 @@ import {
   formatCompactNumber,
   getDynamicEmoji,
   getRelationshipTierInfo,
+  normalizeHandle,
   sanitizeAiCommentText,
 } from '@/lib/game-rules';
 import {
@@ -2592,16 +2593,21 @@ export default function StatusPulseApp() {
           const comments: FeedPost['comments'] = [];
           for (let cIdx = 0; cIdx < (p.comments ?? []).length; cIdx++) {
             const rawC = p.comments[cIdx];
-            const target =
+            const candidateTarget =
               typeof rawC.replyToIndex === 'number' &&
               rawC.replyToIndex >= 0 &&
               rawC.replyToIndex < comments.length
                 ? comments[rawC.replyToIndex]
                 : undefined;
+            const target =
+              candidateTarget && candidateTarget.authorId !== rawC.authorId
+                ? candidateTarget
+                : undefined;
             const targetAuthor = target
               ? gameState.characters.find((c) => c.id === target.authorId)
               : undefined;
-            const cleanText = sanitizeAiCommentText(rawC.text, targetAuthor?.handle);
+            const replyHandle = normalizeHandle(targetAuthor?.handle);
+            const cleanText = sanitizeAiCommentText(rawC.text, replyHandle);
             if (!cleanText) continue;
             comments.push({
               id: `pulse-cmt-${Date.now()}-${pIdx}-${cIdx}`,
@@ -2609,7 +2615,7 @@ export default function StatusPulseApp() {
               text: cleanText,
               timestamp: 'Just now',
               replyToCommentId: target?.id,
-              replyToHandle: targetAuthor?.handle,
+              replyToHandle: replyHandle,
               likes: Math.floor(18 + Math.random() * 140),
             });
           }
@@ -2822,16 +2828,21 @@ export default function StatusPulseApp() {
           const comments: FeedPost['comments'] = [];
           for (let cIdx = 0; cIdx < (p.comments ?? []).length; cIdx++) {
             const rawC = p.comments[cIdx];
-            const target =
+            const candidateTarget =
               typeof rawC.replyToIndex === 'number' &&
               rawC.replyToIndex >= 0 &&
               rawC.replyToIndex < comments.length
                 ? comments[rawC.replyToIndex]
                 : undefined;
+            const target =
+              candidateTarget && candidateTarget.authorId !== rawC.authorId
+                ? candidateTarget
+                : undefined;
             const targetAuthor = target
               ? gameState.characters.find((c) => c.id === target.authorId)
               : undefined;
-            const cleanText = sanitizeAiCommentText(rawC.text, targetAuthor?.handle);
+            const replyHandle = normalizeHandle(targetAuthor?.handle);
+            const cleanText = sanitizeAiCommentText(rawC.text, replyHandle);
             if (!cleanText) continue;
             comments.push({
               id: `nd-cmt-${Date.now()}-${pIdx}-${cIdx}`,
@@ -2839,7 +2850,7 @@ export default function StatusPulseApp() {
               text: cleanText,
               timestamp: 'Just now',
               replyToCommentId: target?.id,
-              replyToHandle: targetAuthor?.handle,
+              replyToHandle: replyHandle,
               likes: Math.floor(15 + Math.random() * 190),
             });
           }
@@ -3368,7 +3379,7 @@ export default function StatusPulseApp() {
   const newsWires = gameState.characters.filter((c) => c.isNewsAccount && !c.isBlocked);
 
   return (
-    <div className="flex h-dvh lg:h-auto lg:min-h-dvh w-full max-w-[100vw] flex-col overflow-hidden lg:overflow-visible bg-black text-zinc-50 selection:bg-sky-500/30 selection:text-sky-200">
+    <div className="flex min-h-dvh w-full max-w-[100vw] flex-col overflow-x-clip bg-black text-zinc-50 selection:bg-sky-500/30 selection:text-sky-200">
       <TopNav
         activeTab={activeTab}
         onSelectTab={setActiveTab}
@@ -3427,9 +3438,9 @@ export default function StatusPulseApp() {
         </div>
       )}
 
-      {/* Locked inner scroll container on mobile (iPhone 13 Pro 390x844) so the outer page frame never wobbles or shifts */}
-      <div className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden overscroll-y-contain [-webkit-overflow-scrolling:touch] pb-[calc(58px+env(safe-area-inset-bottom))] lg:overflow-visible lg:pb-8">
-        <main className="mx-auto w-full max-w-7xl overflow-x-hidden px-0 py-0 sm:px-6 sm:py-5">
+      {/* Native document vertical scrolling on mobile & desktop while horizontal clip locks left-right wobble */}
+      <div className="flex-1 w-full pb-[calc(72px+env(safe-area-inset-bottom))] lg:pb-8">
+        <main className="mx-auto w-full max-w-7xl overflow-x-clip px-0 py-0 sm:px-6 sm:py-5">
           {activeTab === 'feed' && (
             <div className="grid w-full max-w-full grid-cols-1 gap-0 sm:gap-6 lg:grid-cols-12 items-start">
               {/* Left Sidebar: X / Instagram Web Profile Dock + Active Story Act Quests */}
@@ -3566,7 +3577,7 @@ export default function StatusPulseApp() {
               </aside>
 
               {/* Center Timeline Column (Flush Edge-to-Edge on iPhone 13 Pro 390px) */}
-              <div className="min-w-0 w-full max-w-full lg:col-span-6 overflow-hidden rounded-none border-0 sm:rounded-2xl sm:border sm:border-white/[0.1] bg-black">
+              <div className="min-w-0 w-full max-w-full lg:col-span-6 overflow-x-clip rounded-none border-0 sm:rounded-2xl sm:border sm:border-white/[0.1] bg-black">
                 {/* Compact Mobile Player Stats & Act Strip (shown below lg where sidebars hide) */}
                 <div className="border-b border-white/[0.1] bg-[#09090B] px-3.5 py-3 lg:hidden space-y-2.5">
                   <div className="flex items-center justify-between gap-2">

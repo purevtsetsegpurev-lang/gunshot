@@ -285,19 +285,19 @@ const CHARACTER_PSYCHOLOGY_BY_ID: Record<string, CharacterPsychologyProfile> = {
   },
   'hp-theo': {
     coreValues: [
-      'Independent thinking over blind house conformity',
-      'Keeping private things private—hates public spectacle',
-      'Quiet curiosity about forgotten history and truth',
+      'Quiet observation—understanding every motive in a room before ever speaking',
+      'Absolute discretion and intellectual rigor; despises shallow noise and spectacle',
+      'Independent judgment free from blind house conformity',
     ],
     flawsAndTriggers: [
-      'Withdraws fast if pushed too hard or exposed publicly',
-      'Carries heavy family baggage he refuses to discuss on main',
-      'Distrusts overly cheerful or intrusive people',
+      'Cold, emotionally detached, and unnervingly quick to dissect people\'s weaknesses',
+      'Carries a dark, heavy family history he keeps locked behind an unreadable facade',
+      'Withdraws immediately when someone tries to force warmth or expose him publicly',
     ],
     publicMaskVsPrivateSelf:
-      'On main he barely posts and stays dryly minimalist; in private DMs and quiet library talks he is intense, razor-perceptive, and surprisingly attentive.',
+      'Publicly he is cold, reserved, and razor-sharp—barely speaking, watching everything from the shadows with a dark, unsettling composure and articulate classic English (never Gen-Z slang). Privately he is intensely focused, startlingly perceptive, and reveals a darker, guarded honesty only to minds he considers worth his time.',
     whatDrawsThemToPlayer:
-      'He has read the medieval Waldorf archival footnotes himself—she is the one puzzle in this castle that feels real rather than petty high-school noise.',
+      'He has studied the ancient Waldorf archival footnotes and watches her with cool, dark fascination—she is the only peer sharp and layered enough to hold his dangerously analytical mind.',
   },
   'hp-daphne': {
     coreValues: [
@@ -417,19 +417,19 @@ const CHARACTER_PSYCHOLOGY_BY_ID: Record<string, CharacterPsychologyProfile> = {
   // === HARRY POTTER UNIVERSE — HUFFLEPUFF ===
   'hp-cedric': {
     coreValues: [
-      'Fair play and treating everyone with quiet dignity',
-      'Leading by example instead of ego',
-      'Standing by people when campus pressure piles up',
+      'Fair play, quiet dignity, and treating everyone with genuine respect',
+      'Leading by steady example rather than arrogance or spectacle',
+      'Standing beside people when pressure from the whole castle piles up',
     ],
     flawsAndTriggers: [
-      'Puts heavy pressure on himself to never disappoint anyone',
-      'Hides his own exhaustion behind a calm smile',
-      'Gets quietly annoyed by arrogance or cheap shots',
+      'Places heavy expectations on himself to never let anyone down',
+      'Masks his own fatigue behind calm composure and politeness',
+      'Quietly loses patience with cruelty, cheap shots, or unfairness',
     ],
     publicMaskVsPrivateSelf:
-      'Publicly he is steady, golden, and diplomatic; in private DMs he lets his guard down, jokes dryly about the pressure of being everyone\'s ideal, and checks in genuinely.',
+      'Publicly he is composed, warm, and well-spoken—using clear, mature, articulate English (never Gen-Z slang). In private DMs he lets his guard down, speaks candidly about the weight of expectations, and checks in with genuine sincerity.',
     whatDrawsThemToPlayer:
-      'Notices how heavy the spotlight is on Blair from day one—drawn to her poise and wants to be one person at Hogwarts who talks to her without an agenda.',
+      'Notices the weight of scrutiny on Blair from day one—drawn to her poise and quiet strength, and wants to be someone who speaks to her sincerely without any hidden agenda.',
   },
   'hp-hannah': {
     coreValues: [
